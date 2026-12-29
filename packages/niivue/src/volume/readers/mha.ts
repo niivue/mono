@@ -182,16 +182,13 @@ export async function read(
 
   const imgBytes =
     (hdr.dims.slice(1).reduce((n, d) => n * d, 1) * hdr.numBitsPerVoxel) / 8
-  if (isDetached && !pairedImgData) throw new Error('MHD needs its data file')
-  const pairedFile = isDetached ? pairedImgData : null
-  const file = pairedFile ?? buffer
-  let start = pairedFile ? 0 : pos
+  const file = isDetached ? pairedImgData : buffer
+  if (!file) throw new Error('MHD needs its data file')
   // As MetaIO: from the start of the file, or -1 for voxels that end it. Never
   // inside this header, which a short file would show as voxels.
   if (headerSize === -1 && !isGz && !isAscii)
     headerSize = file.byteLength - imgBytes
-  start = Math.max(start, headerSize)
-  let dataSection = file.slice(start)
+  let dataSection = file.slice(Math.max(isDetached ? 0 : pos, headerSize))
   if (isGz) {
     dataSection = await decompressToArrayBuffer(new Uint8Array(dataSection))
   }

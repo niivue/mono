@@ -116,6 +116,10 @@ export async function read(
         hdr.affine[nTransform][3] = parseFloat(items[3])
         nTransform++
         break
+      case 'scaling':
+        hdr.scl_inter = parseFloat(items[0])
+        hdr.scl_slope = parseFloat(items[1])
+        break
       case 'comments':
         hdr.description = items[0].substring(0, Math.min(79, items[0].length))
         break

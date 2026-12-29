@@ -403,7 +403,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Format | Status |
 |--------|--------|
-| NIfTI (.nii/.nii.gz, .hdr/.img) | ✅ |
+| NIfTI (.nii/.nii.gz, .hdr/.img), Analyze 7.5 pairs | ✅ |
 | Complex NIfTI (COMPLEX64/128, not MRSI) | ✅ real part, as 0.6. Demo: `examples/vox.basic.html` (complex) |
 | NRRD | ✅ |
 | MRtrix MIF | ✅ |

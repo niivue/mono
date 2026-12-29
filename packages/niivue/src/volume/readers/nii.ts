@@ -2,7 +2,7 @@ import * as nifti from 'nifti-reader-js'
 import type { ByteStream } from '@/codecs/NVByteStream'
 import { concatBytes, inflateDetached, maybeDecompress } from '@/codecs/NVGz'
 import type { NIFTI1, NIFTI2, TypedVoxelArray } from '@/NVTypes'
-import { swapToNativeEndian } from '@/volume/utils'
+import { affineColumnSpacing, swapToNativeEndian } from '@/volume/utils'
 
 export const extensions = ['nii', 'nii.gz', 'hdr']
 export const type = 'nii'
@@ -35,6 +35,19 @@ function analyzeToNifti(raw: ArrayBuffer): ArrayBuffer {
 /** Both transform codes are 0: the file states no orientation. */
 export const isUnoriented = (hdr: NIFTI1 | NIFTI2): boolean =>
   hdr.qform_code < 1 && hdr.sform_code < 1
+
+/**
+ * Use the qform where the sform is absent or unusable. nifti-reader-js reads
+ * only the sform of a NIfTI-2 header, whatever its codes.
+ */
+function resolveAffine(hdr: nifti.NIFTI1 | nifti.NIFTI2): void {
+  if (hdr.qform_code < 1) return
+  const isAbsent = hdr instanceof nifti.NIFTI2 && hdr.sform_code < 1
+  const isUsable =
+    hdr.affine.flat().every(Number.isFinite) &&
+    affineColumnSpacing(hdr.affine).filter((size) => size === 0).length < 2
+  if (isAbsent || !isUsable) hdr.affine = hdr.getQformMat()
+}
 
 /** The header of a detached pair, or null for a single file. */
 function readPairHeader(raw: ArrayBuffer): nifti.NIFTI1 | nifti.NIFTI2 | null {
@@ -73,6 +86,8 @@ export async function read(
   const pairHdr =
     pairedImgData && readPairHeader(isAnalyze(raw) ? analyzeToNifti(raw) : raw)
   const hdr = pairHdr || (nifti.readHeader(raw) as nifti.NIFTI1 | nifti.NIFTI2)
+  if (hdr.vox_offset < 0) throw new Error('Negative NIfTI image offset')
+  resolveAffine(hdr)
   // nifti.readImage sizes the payload from dims 1-5; NiiVue frames span dims 4-6.
   const nVox = [1, 2, 3, 4, 5, 6].reduce(
     (n, i) => n * (hdr.dims[i] > 1 ? hdr.dims[i] : 1),
@@ -118,7 +133,11 @@ export async function readHeader(
   const voxOffset = Number(hdr?.vox_offset)
   if (!hdr || !(voxOffset >= head.length) || voxOffset > MAX_HEADER_BYTES)
     return null
-  if (voxOffset === head.length) return hdr as NIFTI1 | NIFTI2
-  head = concatBytes([head, await bytes.read(voxOffset - head.length)])
-  return nifti.readHeader(head.buffer as ArrayBuffer) as NIFTI1 | NIFTI2
+  if (voxOffset > head.length)
+    head = concatBytes([head, await bytes.read(voxOffset - head.length)])
+  const full = nifti.readHeader(head.buffer as ArrayBuffer) as
+    | nifti.NIFTI1
+    | nifti.NIFTI2
+  resolveAffine(full)
+  return full as unknown as NIFTI1 | NIFTI2
 }

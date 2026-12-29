@@ -406,7 +406,8 @@ void marchLayer(bool isPaqd, LayerRay r, inout vec4 acc, inout float depth) {
   float voxels = r.stepMM * length(r.df * vec3(dims));
   float t = r.start;
   float fastStep = 1.9 * r.stepMM;
-  for (int i = 0; i < 8192 && t < r.far; i++) {
+  // Not for PAQD: its nearest sampling lets this stride miss a one-voxel region.
+  for (int i = 0; !isPaqd && i < 8192 && t < r.far; i++) {
     vec3 p = r.ro + r.df * t;
     if ((P.overlayInfo.y < 0.5 || isVisible(p)) && sampleLayer(isPaqd, p).a >= 0.01) { break; }
     t += fastStep;

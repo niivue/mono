@@ -132,7 +132,7 @@ small voxels rays saturate in the dim partial-volume rim of a surface.
 | `COMPOSITE` (0, default) | emission-absorption OVER | a solid, depth-ordered object |
 | `MAXIMUM` (1) | maximum-intensity projection | the brightest sample per ray, through everything in front of it |
 | `SLICES` (2) | orthogonal slices | the three crosshair planes, composited front to back |
-| `CINEMATIC` (3) | progressive path tracing | anatomy with soft shadows and ambient occlusion, plus statistical overlays, a label volume or the drawing, and PAQD atlases |
+| `CINEMATIC` (3) | progressive path tracing | anatomy with soft shadows and ambient occlusion, plus the drawing, or PAQD atlases with statistical overlays or a label volume |
 
 `SLICES` does not ray-march: it takes at most three samples per ray, so it is
 the cheapest 3D view. Overlays, PAQD and the drawing are sampled on the planes

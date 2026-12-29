@@ -5,7 +5,7 @@ Moved from `packages/niivue/AGENTS.md`; read it when working on cinematic (path-
 ## Cinematic render mode
 
 `volumeRenderMode = VOLUME_RENDER_MODE.CINEMATIC` (3): progressive path
-tracing of volumes[0] plus one label volume, standard overlays or the drawing, and PAQD atlases, in the render tiles of both
+tracing of volumes[0] plus the drawing, or PAQD atlases with one label volume or standard overlays, in the render tiles of both
 view tile loops. Settings: `model.volume.cinematic` (`CinematicOptions`,
 defaults in `VOLUME_DEFAULTS.cinematic`), controller `volumeCinematic` (setter
 merges a partial object), constructor `volumeCinematic`, saved in NVD with the

@@ -54,18 +54,6 @@ test('flat2DImage_loadsADrawingSavedOnItsGrid', async () => {
   expect(Array.from(nv.drawingVolume?.img as Uint8Array)).toEqual([...img])
 })
 
-test('flat2DImage_refusesANaNAffineMaskOfAnotherSpacing', async () => {
-  const flat = (dx: number, affine: number[]) => {
-    const img = Uint8Array.of(0, 1, 0, 0, 0, 0)
-    const bytes = createNiftiArray([3, 2, 1], [dx, 1, 1], affine, 2, img)
-    return new File([bytes], 'd.nii')
-  }
-  const nv = new NiiVue({ backend: 'webgl2' })
-  await nv.loadVolumes([{ url: flat(2, [2, ...IDENTITY.slice(1)]) }])
-  const nan = [-1, -1, NaN, 0, 0, NaN, NaN, 0, 0, NaN, NaN, NaN, 0, 0, 0, 1]
-  expect(await nv.loadDrawing(flat(1, nan))).toBe(false)
-})
-
 test('equalDimsNoSpatialTransform_keepsIndexCopy', async () => {
   // Background 7 voxels off in y, so no affine the raw file might be given
   // matches it: only the index-copy branch loads this.

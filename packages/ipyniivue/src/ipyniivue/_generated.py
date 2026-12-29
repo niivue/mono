@@ -496,8 +496,8 @@ OVER ray-march), `VOLUME_RENDER_MODE.MAXIMUM` (maximum-intensity
 projection), `VOLUME_RENDER_MODE.SLICES` (no march at all -- the three
 crosshair planes, composited front to back, with overlays sampled on them
 as the 2D tiles do), or `VOLUME_RENDER_MODE.CINEMATIC` (progressive path
-tracing of the background volume with one label volume, standard overlays
-or the drawing, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
+tracing of the background volume with the drawing, or PAQD atlases with
+one label volume or standard overlays, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
 
 Only those four values are stored: a fractional value rounds to the
 nearest mode and anything else falls back to COMPOSITE (see
@@ -1479,7 +1479,8 @@ and its volumes alive."""
         A rotation, rescale or shift that moves any centre further is refused
         (no resampling); a slighter one loads as if exact.
         A drawing whose header has no spatial transform (qform and sform codes 0)
-        is placed by index, so it must match the background's dims.
+        must match the background's dims. It is placed by index or, if the
+        orientation of both is unknown, as it would itself be displayed.
         Resolves false on failure, or when a later `loadDrawing`,
         `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
         while this one is loading.

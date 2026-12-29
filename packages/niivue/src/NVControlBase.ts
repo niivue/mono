@@ -2316,8 +2316,8 @@ export default class NiiVue extends EventTarget {
    * projection), `VOLUME_RENDER_MODE.SLICES` (no march at all -- the three
    * crosshair planes, composited front to back, with overlays sampled on them
    * as the 2D tiles do), or `VOLUME_RENDER_MODE.CINEMATIC` (progressive path
-   * tracing of the background volume with one label volume, standard overlays
-   * or the drawing, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
+   * tracing of the background volume with the drawing, or PAQD atlases with
+   * one label volume or standard overlays, see {@link volumeCinematic}). 2D slices draw a single plane and are unaffected.
    *
    * Only those four values are stored: a fractional value rounds to the
    * nearest mode and anything else falls back to COMPOSITE (see
@@ -9307,7 +9307,8 @@ export default class NiiVue extends EventTarget {
    * A rotation, rescale or shift that moves any centre further is refused
    * (no resampling); a slighter one loads as if exact.
    * A drawing whose header has no spatial transform (qform and sform codes 0)
-   * is placed by index, so it must match the background's dims.
+   * must match the background's dims. It is placed by index or, if the
+   * orientation of both is unknown, as it would itself be displayed.
    * Resolves false on failure, or when a later `loadDrawing`,
    * `createEmptyDrawing`, `closeDrawing`, new background or `destroy` lands
    * while this one is loading.
@@ -9367,10 +9368,12 @@ export default class NiiVue extends EventTarget {
       // index). Any other grid (e.g. a DICOM SEG in its frame order, or a
       // flipped copy) loads only if voxel-aligned.
       const hasTransform = nii.hdr.sform_code > 0 || nii.hdr.qform_code > 0
-      // On an image of unknown orientation it goes where it would itself be
-      // displayed: a picture's rows are flipped, a NIfTI's (saveVolume) are not.
+      // On an image of unknown orientation, a drawing that also states none goes
+      // where it would itself be displayed: a picture's rows are flipped, a
+      // NIfTI's (saveVolume) are not. MetaImage and MRtrix masks have an affine
+      // but no codes, so they stay placed by index.
       const own =
-        !hasTransform && back.isOrientationUnknown
+        !hasTransform && nii.isOrientationUnknown && back.isOrientationUnknown
           ? { ...back, hdr: nii.hdr }
           : null
       if (own) NVTransforms.calculateRAS(own)
@@ -9386,10 +9389,10 @@ export default class NiiVue extends EventTarget {
       }
       const place = (affine: number[][]) =>
         sameDims && (!hasTransform || isSameGrid(affine, back.hdr.affine, nd))
-          ? reorientDrawingToRAS(back, imgData)
+          ? reorientDrawingToRAS(own ?? back, imgData)
           : remapDrawingToRAS(back, imgData, nd, affine)
       const affine = affineInUnitOf(nii, back)
-      let drawImg = own ? reorientDrawingToRAS(own, imgData) : place(affine)
+      let drawImg = place(affine)
       // A tool can copy the background's affine but label it with another unit.
       if (typeof drawImg === 'string' && affine !== nii.hdr.affine) {
         const asStored = place(nii.hdr.affine)

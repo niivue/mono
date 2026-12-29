@@ -2,7 +2,7 @@ import { decompress } from '@/codecs/NVGz'
 import { base64ToBytes } from '@/documentJson'
 import { log } from '@/logger'
 import type { ColorMap, MZ3 } from '@/NVTypes'
-import { decodeXmlEntities } from '@/volume/tiffMetadata'
+import { parseXml } from '@/volume/xml'
 import { makeLabelLut } from '../../cmap/NVCmaps.js'
 
 type XmlTag = {
@@ -156,11 +156,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
       Labels.B.push(Math.round(255 * readNumericTag('Blue=', true)))
       Labels.A.push(Math.round(255 * readNumericTag('Alpha', true)))
       line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
-      Labels.labels?.push(
-        line.startsWith('<![CDATA[')
-          ? readBracketTag('<![CDATA[')
-          : decodeXmlEntities(line),
-      )
+      Labels.labels?.push(parseXml(line).text)
     }
     if (tag.name.trim() === 'Data') {
       if (isVectors) {
@@ -274,12 +270,9 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
     }
     if (tag.name.trim() === 'MD') {
       line = decodeSlice(tag.contentStartPos + 1, tag.contentEndPos)
-      if (
-        line.includes('AnatomicalStructurePrimary') &&
-        line.includes('CDATA[')
-      ) {
-        anatomicalStructurePrimary =
-          readBracketTag('<Value><![CDATA[').toUpperCase()
+      if (line.includes('AnatomicalStructurePrimary')) {
+        const value = parseXml(line).children.find((c) => c.tag === 'Value')
+        if (value) anatomicalStructurePrimary = value.text.trim().toUpperCase()
       }
       if (line.includes('VolGeom') && line.includes('CDATA[')) {
         let e = -1
@@ -347,12 +340,7 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
     colormapLabel = makeLabelLut(Labels)
   }
   if (n_vert > 0) {
-    const out: MZ3 & { anatomicalStructurePrimary?: string } = {
-      scalars,
-      colormapLabel,
-    }
-    out.anatomicalStructurePrimary = anatomicalStructurePrimary
-    return out as MZ3
+    return { scalars, colormapLabel, anatomicalStructurePrimary }
   }
   if (
     positions.length > 2 &&
@@ -372,12 +360,11 @@ export async function read(buffer: ArrayBuffer, n_vert = 0): Promise<MZ3> {
       i++
     }
   }
-  const out: MZ3 & { anatomicalStructurePrimary?: string } = {
+  return {
     positions,
     indices,
     scalars,
     colormapLabel,
+    anatomicalStructurePrimary,
   }
-  out.anatomicalStructurePrimary = anatomicalStructurePrimary
-  return out as MZ3
 }

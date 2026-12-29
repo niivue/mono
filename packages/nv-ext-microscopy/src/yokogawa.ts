@@ -1,4 +1,4 @@
-import { decodeXmlEntities } from '@niivue/niivue'
+import { decodeXmlEntities, parseAttributes, parseXml } from '@niivue/niivue'
 import {
   emissionColor,
   indexOf,
@@ -7,7 +7,7 @@ import {
   placeOf,
   scan,
 } from './plate'
-import { attributesOf, nodesNamed, parseXml } from './xml'
+import { nodesNamed } from './xml'
 
 /**
  * Yokogawa CellVoyager: `MeasurementData.mlf` lists each TIFF,
@@ -58,7 +58,7 @@ export async function indexYokogawa(files: PlateFiles): Promise<PlateIndex> {
     data,
     /<(?:\w+:)?MeasurementRecord\b([^<>]*)>([^<]*)</g,
     ([, inside, text]) => {
-      const of = attributesOf(inside)
+      const of = parseAttributes(inside)
       const number = (name: string) => Number(of[`bts:${name}`])
       const id = number('Ch')
       const channel = index.channels.get(id)

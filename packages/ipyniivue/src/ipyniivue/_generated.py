@@ -46,6 +46,7 @@ NIIVUE_EVENT_NAMES: frozenset[str] = frozenset({
     "drawingEnabled",
     "frameChange",
     "graphRangeChange",
+    "legendLabelClick",
     "locationChange",
     "meshLoaded",
     "meshRemoved",
@@ -657,7 +658,7 @@ and its volumes alive."""
         self.send({"cmd": "addMesh", "args": _make_args(mesh)})
 
     def add_mesh_layer(self, mesh_index: Any, layer_opts: Any) -> None:
-        """Add a scalar overlay layer to a mesh.
+        """Add a scalar overlay from a file or a prepared mesh layer.
 
         A voxel volume whose voxels are not one per vertex is sampled at each
         vertex (the neighbouring voxel farthest from zero); it must share the
@@ -666,7 +667,7 @@ and its volumes alive."""
         Parameters
         ----------
         mesh_index : number
-        layer_opts : MeshLayerFromUrlOptions
+        layer_opts : MeshLayerFromUrlOptions | NVMeshLayer
         """
         self.send({"cmd": "addMeshLayer", "args": _make_args(mesh_index, layer_opts)})
 

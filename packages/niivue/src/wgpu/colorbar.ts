@@ -126,24 +126,16 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     this.colorbars = []
     this._colorbarInfos = colorbars
 
-    // Build new entries
-    const { rects } = colorbarGridLayout(colorbars, this.getLayout())
-    for (let i = 0; i < colorbars.length; i++) {
+    for (const bar of colorbars) {
+      const texture = await wgpu.lut2texture(
+        device,
+        bar.colormapName,
+        bar.isInverted,
+      )
       const paramsBuffer = device.createBuffer({
         size: 80,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       })
-      device.queue.writeBuffer(
-        paramsBuffer,
-        0,
-        this._buildParamsData(rects[i]) as Float32Array<ArrayBuffer>,
-      )
-
-      const texture = await wgpu.lut2texture(
-        device,
-        colorbars[i].colormapName,
-        colorbars[i].isInverted,
-      )
       const bindGroup = device.createBindGroup({
         layout: this.bindLayout,
         entries: [
@@ -154,6 +146,8 @@ export class ColorbarRenderer extends NVColorbarRenderer {
       })
       this.colorbars.push({ texture, paramsBuffer, bindGroup })
     }
+    // Bounds can change during texture uploads. Lay out every bar at the final size.
+    this._writeAllParams(device)
   }
 
   configure(device: GPUDevice, options: ColorbarOptions = {}): void {

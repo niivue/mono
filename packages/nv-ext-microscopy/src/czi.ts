@@ -4,12 +4,12 @@
  * nv-ext-tile reads slides with `readCziPart` and `readPixels`. Layout from Python
  * `czifile` and `imagecodecs` (BSD-3).
  */
-import { NiiDataType } from '@niivue/niivue'
+import { NiiDataType, parseXml, type XmlNode } from '@niivue/niivue'
 import type { ZSTDDecoder } from 'zstddec'
 import { decodeJxr } from './jxr'
 import { distinct, openEach, type Plane, readBytes, stackOf } from './stack'
 import type { MicroscopyImage } from './volumes'
-import { nodesAt, nodesNamed, parseXml, textAt, type XmlNode } from './xml'
+import { nodesAt, nodesNamed, textAt } from './xml'
 
 const latin1 = new TextDecoder('latin1')
 const SEGMENT_HEADER = 32

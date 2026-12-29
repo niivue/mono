@@ -149,8 +149,13 @@ export const SCENES: Scene[] = [
       nv.isColorbarVisible = true
       await nv.loadVolumes([
         { url: p.anatomy(), isColorbarVisible: false },
-        { url: p.stats(), colormap: 'warm', calMin: 1, calMax: 4 },
+        { url: p.stats() },
       ])
+      // Resize during the WebGPU LUT upload. The bar must fit its final bounds.
+      nv.setBounds([0, 0, 0.5, 1])
+      const update = nv.setVolume(1, { colormap: 'warm', calMin: 1, calMax: 4 })
+      nv.clearBounds()
+      await update
     },
   },
   {

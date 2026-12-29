@@ -29,6 +29,10 @@ async function canvasBox(page: Page): Promise<Clip> {
 // Examples that draw nothing until the user acts; act for them, then wait.
 // A step may return the page region to frame when the drawing is small.
 const PREPARE: Record<string, (page: Page) => Promise<Clip | undefined>> = {
+  cifti: async (page) => {
+    await page.getByText('Subcortex · MNI152').waitFor()
+    return (await page.locator('#views').boundingBox()) ?? undefined
+  },
   font: async (page) => {
     await page.waitForSelector('#fontSelect option:nth-child(2)', {
       state: 'attached',

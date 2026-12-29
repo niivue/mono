@@ -6109,7 +6109,7 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Add a scalar overlay layer to a mesh.
+   * Add a scalar overlay from a file or a prepared mesh layer.
    *
    * A voxel volume whose voxels are not one per vertex is sampled at each
    * vertex (the neighbouring voxel farthest from zero); it must share the
@@ -6123,16 +6123,26 @@ export default class NiiVue extends EventTarget {
    */
   async addMeshLayer(
     meshIndex: number,
-    layerOpts: MeshLayerFromUrlOptions,
+    layerOpts: MeshLayerFromUrlOptions | NVMeshLayer,
   ): Promise<NVMeshLayer | null> {
     const meshes = this.model.getMeshes()
     if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return null
     const m = meshes[meshIndex]
-    // Same option mapping and colormap rule as loadMeshes({ layers }).
-    const [newLayer] = await NVMeshLayers.loadLayersFromOptions(
-      [layerOpts],
-      m.positions,
-    )
+    let newLayer: NVMeshLayer
+    if ('values' in layerOpts) {
+      if (
+        layerOpts.values.length !==
+        layerOpts.nFrame4D * (m.positions.length / 3)
+      )
+        throw new Error('Layer does not match the mesh vertex count')
+      newLayer = { ...layerOpts }
+    } else {
+      ;[newLayer] = await NVMeshLayers.loadLayersFromOptions(
+        [layerOpts],
+        m.positions,
+        m.anatomicalStructurePrimary,
+      )
+    }
     // The mesh may have moved, or gone, during the load.
     const index = this.model.getMeshes().indexOf(m)
     if (index < 0) return null

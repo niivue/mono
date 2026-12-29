@@ -175,6 +175,12 @@ export const LAYER_SCHEMAS = {
     visible: z.boolean().optional(),
     colorbar: z.boolean().optional(),
     legend: z.boolean().optional(),
+    structure: z
+      .string()
+      .optional()
+      .describe(
+        'The structure CIFTI layers match, such as CortexLeft, for a surface whose file states none.',
+      ),
     layers: z
       .array(
         z.object({

@@ -3,7 +3,7 @@
  * binary form in 3.x. Both give the same named values; list items are unnamed.
  * Layout from Python `nd2` (BSD-3).
  */
-import { parseXml, type XmlNode } from './xml'
+import { parseXml, type XmlNode } from '@niivue/niivue'
 
 export type ClxValue = number | string | boolean | Uint8Array | ClxTree
 export type ClxTree = [name: string, value: ClxValue][]

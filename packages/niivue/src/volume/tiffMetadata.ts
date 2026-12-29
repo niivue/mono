@@ -180,7 +180,7 @@ function normalizeUnit(unit: string | undefined): string {
 }
 
 /** Split an element's attribute text into a map. */
-function parseAttributes(source: string): Record<string, string> {
+export function parseAttributes(source: string): Record<string, string> {
   const attrs: Record<string, string> = {}
   // Each match takes a whole run of name characters, valued or not, so a long
   // run is scanned once (no lookbehind: a syntax error before Safari 16.4).

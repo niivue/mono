@@ -805,7 +805,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         0,
         1,
       )
-      const colormap = text(params, 'colormap') ?? 'warm'
+      const colormap = text(params, 'colormap')
       const toLoad: VolumeToLoad = { url, name, colormap, opacity }
       put(toLoad, 'calMin', windowBound(params, 'cal_min'))
       put(toLoad, 'calMax', windowBound(params, 'cal_max'))
@@ -819,16 +819,18 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         flag(params, 'colorbar') ?? (labels ? false : undefined),
       )
       put(toLoad, 'isLegendVisible', flag(params, 'legend'))
-      if (
-        labels &&
-        (toLoad.calMin !== undefined ||
-          toLoad.calMax !== undefined ||
-          toLoad.calMinNeg !== undefined ||
-          toLoad.calMaxNeg !== undefined)
-      )
+      const isWindowed =
+        toLoad.calMin !== undefined ||
+        toLoad.calMax !== undefined ||
+        toLoad.calMinNeg !== undefined ||
+        toLoad.calMaxNeg !== undefined
+      if (labels && isWindowed)
         throw new Error(
           'A label overlay has no display window: leave cal_min, cal_max, cal_min_neg and cal_max_neg out.',
         )
+      // A file's own label table would ignore the window asked for.
+      if (!labels && (isWindowed || toLoad.colormapNegative))
+        toLoad.colormap ??= 'warm'
       const couldNotLoad = (error: unknown) => {
         const why = error instanceof Error ? error.message : String(error)
         return new Error(`The overlay at ${url} could not be loaded: ${why}`)
@@ -850,6 +852,12 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         })
       if (current?.() === false) throw couldNotLoad(new Error(NOT_ADDED))
       if (registerLabels) volume.colormap = registerLabels()
+      // A default applied before preparation would discard embedded label tables.
+      else if (
+        !colormap &&
+        !('colormapLabel' in volume && volume.colormapLabel)
+      )
+        volume.colormap = 'warm'
       // NiiVue keeps the crosshair as a fraction of the scene, and a volume
       // with a different box changes the scene, so the same fraction would
       // land somewhere else. It is read in millimetres first and put back,

@@ -1515,9 +1515,10 @@ export default class NVModel {
         ? { _urlImageData: pairedSource }
         : {}),
       // A document saves only the header URL, whose reload takes the first sibling.
-      _isPairUnlinkable:
-        urlImageData != null &&
-        pairedImage !== pairedImageUrlCandidates(href ?? '')[0],
+      _isUnlinkable:
+        base._isUnlinkable ||
+        (urlImageData != null &&
+          pairedImage !== pairedImageUrlCandidates(href ?? '')[0]),
       ...ownFrameSource(overrides.frameSource),
     }
     NVCmaps.resolveDefaultWindow(prepared)

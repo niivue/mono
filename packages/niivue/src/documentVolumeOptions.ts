@@ -29,6 +29,7 @@ export const MESH_DISPLAY_KEYS = [
   'sliceShaderType',
   'color',
   'isColorbarVisible',
+  'anatomicalStructurePrimary',
 ] as const
 
 /** Shared mesh-layer display fields serialized and restored across NVD documents. */

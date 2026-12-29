@@ -2,7 +2,12 @@
  * Leica LIF and LOF: raw samples whose XML gives the byte step of every axis
  * and channel. Layout from Python `liffile` (BSD-3).
  */
-import { NiiDataType, type TypedVoxelArray } from '@niivue/niivue'
+import {
+  NiiDataType,
+  parseXml,
+  type TypedVoxelArray,
+  type XmlNode,
+} from '@niivue/niivue'
 import {
   arrayOf,
   copyPixels,
@@ -12,7 +17,7 @@ import {
   readInPieces,
 } from './stack'
 import type { MicroscopyImage } from './volumes'
-import { nodesAt, nodesNamed, parseXml, textAt, type XmlNode } from './xml'
+import { nodesAt, nodesNamed, textAt } from './xml'
 
 const utf16 = new TextDecoder('utf-16le')
 const damaged = () => new Error('LIF: the file is damaged')

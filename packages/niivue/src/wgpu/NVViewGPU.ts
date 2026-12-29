@@ -727,12 +727,10 @@ export default class NVView extends NVViewBase<
   protected _drawTileCrosshair(
     ctx: WgpuFramePass,
     tileIndex: number,
-    tileCount: number,
     axCorSag: number,
     chRadiusMM: number,
     chMvp: Float32Array,
     normalMatrix: Float32Array,
-    hiddenAlpha: number,
   ): number {
     const pipeline = this.meshPipelines?.phong
     if (!pipeline) return -1
@@ -748,21 +746,6 @@ export default class NVView extends NVViewBase<
       axCorSag,
       chSlot,
     )
-    const hiddenTile = tileIndex + tileCount
-    const hiddenPipeline = this.meshXRayPipelines?.phong
-    if (hiddenAlpha > 0 && hiddenPipeline && hiddenTile < mesh.MAX_TILES) {
-      this.crosshairRenderer.drawXRay(
-        ctx.device,
-        ctx.pass,
-        hiddenPipeline,
-        chMvp,
-        normalMatrix,
-        hiddenTile,
-        axCorSag,
-        hiddenAlpha,
-        chSlot,
-      )
-    }
     return chSlot
   }
 
@@ -810,6 +793,7 @@ export default class NVView extends NVViewBase<
     xrayAlpha: number,
     chMvp: Float32Array,
     chSlot: number,
+    hiddenAlpha: number,
   ): void {
     const { device, pass } = ctx
     const setDepthMax = (z: number) =>
@@ -859,54 +843,50 @@ export default class NVView extends NVViewBase<
     }
     if (hasSlab) setDepthMax(1)
     const xrayTile = tileIndex + tileCount
-    if (xrayAlpha > 0 && this.meshXRayPipelines) {
-      if (chSlot >= 0) {
-        const xPipeline = this.meshXRayPipelines.phong
+    const hiddenPipeline = this.meshXRayPipelines?.phong
+    if (hiddenAlpha > 0 && hiddenPipeline && xrayTile < mesh.MAX_TILES) {
+      this.crosshairRenderer.drawXRay(
+        device,
+        pass,
+        hiddenPipeline,
+        chMvp,
+        normalMatrix,
+        xrayTile,
+        axCorSag,
+        hiddenAlpha,
+        chSlot,
+      )
+    }
+    if (xrayAlpha > 0 && meshes.length > 0 && this.meshXRayPipelines) {
+      if (hasSlab) setDepthMax(NVTransforms.SLAB_DEPTH_MAX)
+      for (const m of meshes) {
+        const mGpu = this._getMeshGpu(m)
+        if (!mGpu?.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
+          continue
+        const dynamicOffset = this._writeMeshUniform(
+          device,
+          mGpu,
+          m,
+          xrayTile,
+          meshMvp,
+          normalMatrix,
+          (m.opacity ?? 1.0) * xrayAlpha,
+          ccMM,
+          ccPlanes,
+        )
+        if (dynamicOffset === null) continue
+        const shaderType =
+          (isSlice && mGpu.sliceShaderType) || mGpu.shaderType || 'phong'
+        const xPipeline = this.meshXRayPipelines[shaderType]
         if (xPipeline) {
-          this.crosshairRenderer.drawXRay(
-            device,
-            pass,
-            xPipeline,
-            chMvp,
-            normalMatrix,
-            xrayTile,
-            axCorSag,
-            xrayAlpha,
-            chSlot,
-          )
+          pass.setPipeline(xPipeline)
+          pass.setBindGroup(0, mGpu.bindGroup, [dynamicOffset])
+          pass.setVertexBuffer(0, mGpu.vertexBuffer)
+          pass.setIndexBuffer(mGpu.indexBuffer, 'uint32')
+          pass.drawIndexed(mGpu.indexCount)
         }
       }
-      if (meshes.length > 0) {
-        if (hasSlab) setDepthMax(NVTransforms.SLAB_DEPTH_MAX)
-        for (const m of meshes) {
-          const mGpu = this._getMeshGpu(m)
-          if (!mGpu?.uniformBuffer || !mGpu.vertexBuffer || !mGpu.indexBuffer)
-            continue
-          const dynamicOffset = this._writeMeshUniform(
-            device,
-            mGpu,
-            m,
-            xrayTile,
-            meshMvp,
-            normalMatrix,
-            (m.opacity ?? 1.0) * xrayAlpha,
-            ccMM,
-            ccPlanes,
-          )
-          if (dynamicOffset === null) continue
-          const shaderType =
-            (isSlice && mGpu.sliceShaderType) || mGpu.shaderType || 'phong'
-          const xPipeline = this.meshXRayPipelines[shaderType]
-          if (xPipeline) {
-            pass.setPipeline(xPipeline)
-            pass.setBindGroup(0, mGpu.bindGroup, [dynamicOffset])
-            pass.setVertexBuffer(0, mGpu.vertexBuffer)
-            pass.setIndexBuffer(mGpu.indexBuffer, 'uint32')
-            pass.drawIndexed(mGpu.indexCount)
-          }
-        }
-        if (hasSlab) setDepthMax(1)
-      }
+      if (hasSlab) setDepthMax(1)
     }
   }
 

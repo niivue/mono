@@ -93,7 +93,9 @@ with a `.catch` (and the reload rolls CPU state back if `updateGLVolume` throws)
 **Frames are time points unless they are not.** `readFrames` treats
 `dim4*dim5*dim6` as time frames, but RGB-vector (`intent_code` 2003, dim4=3) and
 MRSI (dim4=spectral) volumes are read whole whatever the limit. Their conversions
-set `nTotalFrame4D=1`, so the deferred gate never re-reads them. The whole-file
+set `nTotalFrame4D=1`, so the deferred gate never re-reads them. CIFTI is also read
+whole (its maps are interleaved on disk); the limit applies when `volume/cifti.ts`
+expands the voxel grid. The whole-file
 NIfTI reader slices dims 4-6 itself: `nifti.readImage` drops dim6.
 
 **View `isBusy` is try/finally-guarded.** `NVViewGPU.updateBindGroups` /
@@ -112,7 +114,8 @@ volume is partial AND non-reloadable (`_sourceFile` present) — the document em
 only the loaded frames, so the restored volume correctly presents as complete-at-N
 with no deferred affordance. This is gated strictly on `_sourceFile`, so a partial
 volume the worker fetched from a URL (e.g. `mpld_asl` with `limitFrames4D`, no `fetchImpl`) keeps its full dims and
-still deferred-reloads on restore. (Browser-verified; no full NVD round-trip test
+still deferred-reloads on restore. One of several CIFTI label maps has no deferred frames:
+`_isUnlinkable` makes a linked document embed it. (Browser-verified; no full NVD round-trip test
 yet. The controller now loads under Bun, so one could join `src/loadDocument.*.test.ts`.)
 
 **Known limitations / follow-ups** (from the 2026-06-16 audit; not yet addressed —

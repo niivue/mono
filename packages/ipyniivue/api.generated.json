@@ -2125,13 +2125,13 @@
         },
         {
           "name": "layerOpts",
-          "tsType": "MeshLayerFromUrlOptions",
+          "tsType": "MeshLayerFromUrlOptions | NVMeshLayer",
           "optional": false,
           "doc": null
         }
       ],
       "returns": "Promise<NVMeshLayer | null>",
-      "doc": "Add a scalar overlay layer to a mesh.\n\nA voxel volume whose voxels are not one per vertex is sampled at each\nvertex (the neighbouring voxel farthest from zero); it must share the\nmesh's space.",
+      "doc": "Add a scalar overlay from a file or a prepared mesh layer.\n\nA voxel volume whose voxels are not one per vertex is sampled at each\nvertex (the neighbouring voxel farthest from zero); it must share the\nmesh's space.",
       "returnsDoc": "the layer added, or null if there is no such mesh or it was removed\nwhile the layer loaded."
     },
     {
@@ -5274,6 +5274,12 @@
       "pyName": "graph_range_change",
       "detailType": "GraphRangeChangeDetail",
       "doc": null
+    },
+    {
+      "jsName": "legendLabelClick",
+      "pyName": "legend_label_click",
+      "detailType": "{ label: string; labelValue?: number | undefined; centroid?: [number, number, number] | undefined; }",
+      "doc": "Legend navigation, even when this view has no points for the label."
     },
     {
       "jsName": "locationChange",

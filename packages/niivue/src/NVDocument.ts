@@ -253,6 +253,8 @@ export type NVDocumentMesh = {
   isLegendVisible?: boolean
   /** Mesh species: 'mesh', 'tract', or 'connectome' (default: 'mesh') */
   kind?: MeshKind
+  /** GIfTI structure, for matching CIFTI layers added after a restore. */
+  anatomicalStructurePrimary?: string
   /** Tract source data (only for kind === 'tract') */
   tractData?: NVDocumentTractData
   /** Tract display/tessellation options (only for kind === 'tract') */
@@ -497,7 +499,7 @@ export function serialize(
       // A reload from the URL would read other data, so embed, and omit the URL
       // lest a reopened copy link it.
       const isUrlLost =
-        v._isPairUnlinkable || isFormatLost(v, NVVolume.volumeReaderKey)
+        v._isUnlinkable || isFormatLost(v, NVVolume.volumeReaderKey)
       const vol: NVDocumentVolume = {
         url: isTransientStreamedVolume(v) || isUrlLost ? undefined : v.url,
         ...pickKeys(v, [

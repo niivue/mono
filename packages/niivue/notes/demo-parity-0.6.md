@@ -119,9 +119,9 @@ Status:
 | additive.mesh.negative | Partial | mesh.layers | `colormapNegative` shown |
 | colormaps.mesh | Ported | mesh.layers | |
 | mesh.matcap | Ported | mesh.basic, rendermode | |
-| mesh.curv | Partial | mesh.layers | CIfTI dscalar layer dropped |
+| mesh.curv | Partial | mesh.layers | CIFTI maps in `cifti` |
 | mesh.4D | No demo | | 4D GIfTI layer loads (2 frames); `setMeshLayerFrame4D` |
-| cifti.4D | Dropped | | CIfTI-2 not planned |
+| cifti.4D | Ported | cifti | Dense maps and series |
 | mesh.atlas | Partial | mesh.atlas | decimation and custom mesh shader dropped |
 | mesh.atlas.gii | Partial | mesh.atlas | `.annot` shown; GIfTI label layers load with labels, not shown |
 | mesh.atlas.julich | Partial | mesh.atlas | |

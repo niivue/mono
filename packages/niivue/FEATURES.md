@@ -68,7 +68,7 @@ NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads throug
 | `removeMesh(index)` | Method | Yes | |
 | `removeAllMeshes()` | Method | Yes | |
 | `setMesh(index, MeshUpdate)` | Method | Yes | Per-mesh props |
-| `addMeshLayer(meshIndex, opts)` | Method | Yes | Scalar overlay; resolves with the layer, or `null` if its mesh is gone |
+| `addMeshLayer(meshIndex, opts)` | Method | Yes | Scalar overlay from a file or a prepared `NVMeshLayer` (as `readCifti` makes); resolves with the layer, or `null` if its mesh is gone |
 | `removeMeshLayer(meshIndex, layerIndex)` | Method | Yes | |
 | `setMeshLayerProperty(…)` | Method | Yes | |
 | `setMeshLayerFrame4D(…)` | Method | Yes | |
@@ -83,6 +83,10 @@ NPY/NPZ. TIFF (incl. OME-TIFF, ImageJ stacks) is built in. OME-Zarr loads throug
 Mesh formats: GIfTI, FreeSurfer, PLY, STL, OBJ, VTK, MZ3, OFF, GEO/BYU, DFS,
 ICO, BrainNet NV, BrainVoyager SRF, X3D, ASC, WRL, IWM. Tracts: TCK, TRK,
 TRX, TT, TSF (scalars), VTK lines, AFNI .niml.tract (binary).
+
+Dense CIFTI-2 maps (`.dscalar.nii`, `.dlabel.nii`, `.dtseries.nii`) load as
+layers on a matching surface and as volumes. `readCifti` extracts both from one
+map.
 
 ## 4. Scene (Camera, Clipping, Background)
 
@@ -337,6 +341,7 @@ are exported from the package.
 | `frameChange` | `{volume, frame}` | 4D frame changed |
 | `dragRelease` | `DragReleaseInfo` | End of measurement/pan drag |
 | `pointerUp` | `{x, y, button}` | |
+| `legendLabelClick` | `{label, labelValue?, centroid?}` | Legend entry clicked, unless the click toggled visibility |
 | `volumeLoaded` / `meshLoaded` | `{volume}` / `{mesh}` | |
 | `volumeRemoved` / `meshRemoved` | `{volume, index}` / `{mesh, index}` | |
 | `volumeUpdated` / `meshUpdated` | `{index, …, changes}` | After `setVolume` / `setMesh` |

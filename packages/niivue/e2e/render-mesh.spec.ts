@@ -49,6 +49,15 @@ const SCENES: Scene[] = [
           await nv.setMesh(0, { ambient: 0.35, specular: 0.2, shininess: 10 })
         },
       },
+      {
+        // The opaque sphere should hide all but a faint trace of the arms.
+        name: 'crosshair',
+        run: async ({ nv }) => {
+          nv.is3DCrosshairVisible = true
+          nv.crosshairWidth = 4
+          nv.crosshairColor = [0, 1, 1, 1]
+        },
+      },
     ],
   },
   {

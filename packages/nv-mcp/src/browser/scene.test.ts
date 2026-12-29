@@ -1948,6 +1948,20 @@ describe('load_volume', () => {
 })
 
 describe('add_overlay', () => {
+  it('keeps the label table that NiiVue picks from a CIFTI file', async () => {
+    const view = fakeView({
+      _claimVolumeAdd: () => () => true,
+      prepareVolume: async (v) =>
+        v.colormap ? v : { ...v, colormap: 'Random', colormapLabel: {} },
+    })
+    await coreHandlers(host(view)).add_overlay({
+      url: 'http://h/networks.dlabel.nii',
+    })
+    expect(view.addVolume).toHaveBeenCalledWith(
+      expect.objectContaining({ colormap: 'Random', colormapLabel: {} }),
+    )
+  })
+
   it('adds the overlay over whatever is shown, however it got there, and draws a label map with its table', async () => {
     // The page's own start-up volume, never seen by load_volume.
     const view = fakeView()

@@ -138,6 +138,15 @@ Fired on every pointer release over the canvas.
 | `y` | `number` | Pointer Y offset on canvas |
 | `button` | `number` | Mouse button (0=left, 1=middle, 2=right) |
 
+#### `legendLabelClick`
+Fired when a legend entry is clicked, after the crosshair moves to its centroid. A swatch click that toggles visibility (`isLegendToggleEnabled`) does not fire it.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `label` | `string` | The entry's text |
+| `labelValue` | `number?` | Label value; absent for entries without one |
+| `centroid` | `[number, number, number]?` | Label center in mm; absent when this view has no points for the label |
+
 ---
 
 ### Loading & Removal

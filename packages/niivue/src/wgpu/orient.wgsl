@@ -135,9 +135,23 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
   if (isLabel > 0.5) {
     // Float: an ID may be past the signed 32-bit range.
     let rawLabel = round(f);
-    // Index 0 is always unlabeled (air/background) → transparent, as are NaN
-    // and infinity (all exponent bits set)
-    if (rawLabel == 0.0 || isNonFinite(f)) {
+    // NaN and infinity: all exponent bits set
+    if (isNonFinite(f)) {
+      textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(0.0));
+      return;
+    }
+    let labelMin = u.flags.z;
+    let labelWidth = u.flags.w;
+    let labelIdx = rawLabel - labelMin;
+    let clampedIdx = i32(clamp(labelIdx, 0.0, labelWidth - 1.0));
+    // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
+    var labelColor = textureLoad(colorMap, vec2<i32>(clampedIdx % 256, clampedIdx / 256), 0);
+    if (labelIdx != f32(clampedIdx)) {
+      labelColor = vec4<f32>(idColor(rawLabel), u.modFlags.w);
+    }
+    // Background (usually index 0) and hidden labels. Black too: a base
+    // volume's slices ignore alpha.
+    if (labelColor.a == 0.0) {
       textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(0.0));
       return;
     }
@@ -165,16 +179,6 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         textureStore(rgbaOut, vec3<i32>(outX, outY, outZ), vec4<f32>(0.0));
         return;
       }
-    }
-    let labelMin = u.flags.z;
-    let labelWidth = u.flags.w;
-    let labelIdx = rawLabel - labelMin;
-    let clampedIdx = i32(clamp(labelIdx, 0.0, labelWidth - 1.0));
-    // The LUT wraps into rows of 256 (LABEL_LUT_WIDTH in NVOrient.ts).
-    var labelColor = textureLoad(colorMap, vec2<i32>(clampedIdx % 256, clampedIdx / 256), 0);
-    if (labelIdx != f32(clampedIdx)) {
-      // Black too: a base volume's slices ignore alpha.
-      labelColor = select(vec4<f32>(0.0), vec4<f32>(idColor(rawLabel), u.modFlags.w), u.modFlags.w > 0.0);
     }
     let overlayOpacityLabel = u.flags.x;
     if (overlayOpacityLabel > 0.0) {

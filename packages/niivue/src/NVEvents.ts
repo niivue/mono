@@ -219,6 +219,12 @@ export type PerfFrameDetail = FrameReport
 export interface NVEventMap {
   // User interaction
   locationChange: NiiVueLocation
+  /** Legend navigation, even when this view has no points for the label. */
+  legendLabelClick: {
+    label: string
+    labelValue?: number
+    centroid?: [number, number, number]
+  }
   frameChange: FrameChangeDetail
   dragRelease: DragReleaseInfo
   pointerUp: PointerUpDetail

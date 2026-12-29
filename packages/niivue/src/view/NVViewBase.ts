@@ -438,12 +438,10 @@ export abstract class NVViewBase<
   protected abstract _drawTileCrosshair(
     pass: TPass,
     tileIndex: number,
-    tileCount: number,
     axCorSag: number,
     chRadiusMM: number,
     chMvp: Float32Array,
     normalMatrix: Float32Array,
-    hiddenAlpha: number,
   ): number
   protected abstract _drawTileMeshes(
     pass: TPass,
@@ -462,6 +460,7 @@ export abstract class NVViewBase<
     xrayAlpha: number,
     chMvp: Float32Array,
     chSlot: number,
+    hiddenAlpha: number,
   ): void
   protected abstract _drawAnnotations3D(
     pass: TPass,
@@ -1296,27 +1295,26 @@ export abstract class NVViewBase<
           ? NVSliceLayout.crosshairRadiusMM(md, tile)
           : 0
       const chMvp = crosshairMvp(mvpMatrix as mat4, tile.axCorSag, chRadiusMM)
-      const hiddenAlpha =
+      const chSlot =
         chRadiusMM > 0
+          ? this._drawTileCrosshair(
+              pass,
+              i,
+              tile.axCorSag,
+              chRadiusMM,
+              chMvp as Float32Array,
+              normalMatrix as Float32Array,
+            )
+          : -1
+      // Redraw occluded arms once, after both volumes and meshes have written depth.
+      const hiddenAlpha =
+        chSlot >= 0
           ? hiddenArmAlpha(
               md.mesh.xRay,
               tile.axCorSag,
               md.volumes[0]?.oblique_angle ?? 0,
             )
           : 0
-      const chSlot =
-        chRadiusMM > 0
-          ? this._drawTileCrosshair(
-              pass,
-              i,
-              screenSlices.length,
-              tile.axCorSag,
-              chRadiusMM,
-              chMvp as Float32Array,
-              normalMatrix as Float32Array,
-              hiddenAlpha,
-            )
-          : -1
       // Layer 2b + 2b-xray: Meshes
       const meshes =
         tile.space === 'global3d'
@@ -1348,6 +1346,7 @@ export abstract class NVViewBase<
         md.mesh.xRay,
         chMvp as Float32Array,
         chSlot,
+        hiddenAlpha,
       )
       // Layer 2b-ann: 3D annotations
       if (

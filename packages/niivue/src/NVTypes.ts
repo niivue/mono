@@ -420,8 +420,8 @@ export type NVImage = {
    * matching {@link _sourceFile}.
    */
   _urlImageData?: string | File
-  /** @internal `_urlImageData` is not what the header URL alone would load, so a document embeds it. Runtime-only. */
-  _isPairUnlinkable?: boolean
+  /** @internal The URL alone would not reload this data (an explicit pair, one of several CIFTI label maps), so a document embeds it. Runtime-only. */
+  _isUnlinkable?: boolean
   [key: string]: unknown
 }
 
@@ -1909,8 +1909,8 @@ export type ImageFromUrlOptions = {
   /**
    * Maximum number of 4D frames to load (default: Infinity = load all). NIfTI,
    * MGH/MGZ and AFNI, compressed or not, from a URL or local `File`, read only
-   * the header + first N frames (other formats, and an AFNI BRIK that is
-   * neither gzipped nor raw of known size, load whole, then truncate).
+   * the header + first N frames (other formats, CIFTI, and an AFNI BRIK
+   * that is neither gzipped nor raw of known size, load whole, then truncate).
    * Without it, a 4D volume the browser cannot allocate whole is cut to the
    * frames that fit in 1.9 GB. Remaining frames can be loaded later
    * via `loadDeferred4DVolumes()`, memory permitting.

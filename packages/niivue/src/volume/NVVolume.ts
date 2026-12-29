@@ -129,8 +129,9 @@ export class VolumeTooLargeError extends Error {}
 /**
  * Read the first `limit` frames (dims 4-6) from the stream, which a header
  * parse has left at the first voxel, in host byte order. dim4 of an RGB
- * vector or MRSI volume is not time, so those read whole. When the browser
- * cannot allocate them all, loads the frames that fit in FALLBACK_BYTES.
+ * vector or MRSI volume is not time, and CIFTI interleaves its maps, so those
+ * read whole. When the browser cannot allocate all time frames, loads those
+ * that fit in FALLBACK_BYTES.
  */
 async function readFrames(
   bytes: ByteStream,
@@ -506,6 +507,7 @@ export function nii2volume(
   labelTable?: ColorTable,
   isOrientationUnknown?: boolean,
 ): NVImage {
+  let isUnlinkable = false
   if (isCifti(hdr)) {
     const dense = parseCifti(hdr, img)
     const count = resolveFrame4DCount(limitFrames4D, dense.frames, dense.frames)
@@ -515,6 +517,7 @@ export function nii2volume(
     hdr = volume.hdr
     img = volume.img
     labelTable = volume.labelTable
+    isUnlinkable = labelTable !== undefined && count < dense.frames
     isOrientationUnknown = false
   }
   // Convert float32 RGB vector volumes (intent_code 2003, dim4=3) to RGBA8
@@ -630,6 +633,7 @@ export function nii2volume(
     isLegendVisible: true,
     ...(labelTable && { _labelTable: labelTable }),
     ...(isOrientationUnknown && { isOrientationUnknown }),
+    ...(isUnlinkable && { _isUnlinkable: true }),
   }
   const v1 = (hdr as unknown as { v1?: Float32Array }).v1
   if (v1) {

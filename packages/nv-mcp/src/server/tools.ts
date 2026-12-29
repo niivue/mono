@@ -199,7 +199,7 @@ export const CORE_SCHEMAS = {
       .string()
       .optional()
       .describe(
-        "Defaults to the file's label table or warm for scalar overlays.",
+        "Defaults to the file's label table, or to warm for a scalar overlay or when a window or colormap_negative is given.",
       ),
     opacity: z
       .number()

@@ -195,8 +195,8 @@ URL, not a `File`.
 AFNI file, compressed or not, and stops the download there, even on servers
 without range requests. An AFNI `.BRIK` streams when gzipped, or uncompressed
 with a known size (a local file, or a `Content-Length`); otherwise it
-downloads whole, as a NIfTI `.hdr`/`.img` pair always does. Click the graph's
-ellipsis to fetch the full series. See
+downloads whole, as a NIfTI `.hdr`/`.img` pair or a CIFTI file always does.
+Click the graph's ellipsis to fetch the full series. See
 [Timeseries](/gallery/vox-4d/).
 
 OME-Zarr stores load one pyramid level at a time. `loadOmeZarrVolumes`

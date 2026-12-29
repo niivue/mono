@@ -54,7 +54,7 @@ const SCENES: Scene[] = [
         name: 'crosshair',
         run: async ({ nv }) => {
           nv.is3DCrosshairVisible = true
-          nv.crosshairWidth = 3
+          nv.crosshairWidth = 4
           nv.crosshairColor = [0, 1, 1, 1]
         },
       },

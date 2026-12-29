@@ -114,7 +114,8 @@ volume is partial AND non-reloadable (`_sourceFile` present) — the document em
 only the loaded frames, so the restored volume correctly presents as complete-at-N
 with no deferred affordance. This is gated strictly on `_sourceFile`, so a partial
 volume the worker fetched from a URL (e.g. `mpld_asl` with `limitFrames4D`, no `fetchImpl`) keeps its full dims and
-still deferred-reloads on restore. (Browser-verified; no full NVD round-trip test
+still deferred-reloads on restore. One of several CIFTI label maps has no deferred frames:
+`_isUnlinkable` makes a linked document embed it. (Browser-verified; no full NVD round-trip test
 yet. The controller now loads under Bun, so one could join `src/loadDocument.*.test.ts`.)
 
 **Known limitations / follow-ups** (from the 2026-06-16 audit; not yet addressed —

@@ -499,7 +499,7 @@ export function serialize(
       // A reload from the URL would read other data, so embed, and omit the URL
       // lest a reopened copy link it.
       const isUrlLost =
-        v._isPairUnlinkable || isFormatLost(v, NVVolume.volumeReaderKey)
+        v._isUnlinkable || isFormatLost(v, NVVolume.volumeReaderKey)
       const vol: NVDocumentVolume = {
         url: isTransientStreamedVolume(v) || isUrlLost ? undefined : v.url,
         ...pickKeys(v, [

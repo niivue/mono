@@ -819,16 +819,18 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         flag(params, 'colorbar') ?? (labels ? false : undefined),
       )
       put(toLoad, 'isLegendVisible', flag(params, 'legend'))
-      if (
-        labels &&
-        (toLoad.calMin !== undefined ||
-          toLoad.calMax !== undefined ||
-          toLoad.calMinNeg !== undefined ||
-          toLoad.calMaxNeg !== undefined)
-      )
+      const isWindowed =
+        toLoad.calMin !== undefined ||
+        toLoad.calMax !== undefined ||
+        toLoad.calMinNeg !== undefined ||
+        toLoad.calMaxNeg !== undefined
+      if (labels && isWindowed)
         throw new Error(
           'A label overlay has no display window: leave cal_min, cal_max, cal_min_neg and cal_max_neg out.',
         )
+      // A file's own label table would ignore the window asked for.
+      if (!labels && (isWindowed || toLoad.colormapNegative))
+        toLoad.colormap ??= 'warm'
       const couldNotLoad = (error: unknown) => {
         const why = error instanceof Error ? error.message : String(error)
         return new Error(`The overlay at ${url} could not be loaded: ${why}`)

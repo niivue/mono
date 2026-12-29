@@ -553,6 +553,51 @@ describe('volume reader headers', () => {
     expect(ranked.hdr.affine).toEqual(want)
   })
 
+  test('mha reads ASCII voxels and colour channels', async () => {
+    const text = [
+      'ObjectType = Image',
+      'NDims = 2',
+      'DimSize = 2 1',
+      'ElementSpacing = 1 1',
+      'BinaryData = False',
+      'BinaryDataByteOrderMSB = True',
+      'ElementType = MET_SHORT',
+      'ElementDataFile = LOCAL',
+      '-1 258\n',
+    ].join('\n')
+    const gray = await mha.read(enc.encode(text).buffer as ArrayBuffer)
+    expect([...new Int16Array(gray.img as ArrayBuffer)]).toEqual([-1, 258])
+    const rgb = text
+      .replace('MET_SHORT', 'MET_UCHAR\nElementNumberOfChannels = 3')
+      .replace('-1 258', '1 2 3 4 5 6')
+    const color = await mha.read(enc.encode(rgb).buffer as ArrayBuffer)
+    expect(color.hdr.datatypeCode).toBe(128)
+    expect([...new Uint8Array(color.img as ArrayBuffer)]).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ])
+  })
+
+  test.each([
+    2, -1,
+  ])('mhd skips a data file prefix: HeaderSize %d', async (n) => {
+    const text = [
+      'ObjectType = Image',
+      'DimSize = 2 1',
+      `HeaderSize = ${n}`,
+      'ElementType = MET_UCHAR',
+      'ElementDataFile = a.raw\n',
+    ].join('\n')
+    const { img } = await mha.read(
+      enc.encode(text).buffer as ArrayBuffer,
+      'a.mhd',
+      Uint8Array.of(99, 98, 1, 2).buffer,
+    )
+    expect([...new Uint8Array(img as ArrayBuffer)]).toEqual([1, 2])
+    // Short embedded voxels: the header must not make up the difference.
+    const short = enc.encode(`${text.replace('a.raw', 'LOCAL')}1`)
+    expect(mha.read(short.buffer as ArrayBuffer)).rejects.toThrow('truncated')
+  })
+
   test('mha reads a 2D TransformMatrix as NDims x NDims', async () => {
     const { hdr } = await readMhaSpatial(
       ['TransformMatrix = 0 1 1 0', 'Offset = 10 20'],

@@ -115,6 +115,7 @@ Complete mapping from old property names/locations to new API.
 | `frame4D` | `frame4D` | unchanged |
 | `limitFrames4D` | `limitFrames4D` | unchanged |
 | `headers` | `fetchImpl` | `fetchImpl: (url, init) => fetch(url, { ...init, headers })` |
+| (new) | `isOrientationUnknown` | set for pictures, TIFFs, Analyze pairs and NIfTIs with both transform codes 0: no orientation letters, compass or cube |
 
 ## Per-Mesh Properties (NVMesh)
 

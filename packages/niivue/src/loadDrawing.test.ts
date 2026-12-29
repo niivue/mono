@@ -1,5 +1,8 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import NiiVue from '@/index'
+import * as NVDocument from '@/NVDocument'
+import type { NVImage } from '@/NVTypes'
+import { baseEntries, buildTiff } from '@/volume/tiffBuilders'
 import { createNiftiArray } from '@/volume/utils'
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
@@ -76,6 +79,48 @@ test('equalDimsNoSpatialTransform_keepsIndexCopy', async () => {
   new DataView(raw.buffer).setInt16(254, 0, true) // sform_code
   expect(await nv.loadDrawing(new File([raw], 'raw.nii'))).toBe(true)
   expect(Array.from(nv.drawingVolume?.img as Uint8Array).indexOf(1)).toBe(0)
+})
+
+test('unknownOrientation_drawingFitsTheImageAndItsSavedCopy', async () => {
+  // A TIFF is stored top row first, centred on a fraction of a voxel.
+  const tiff = buildTiff({
+    entries: baseEntries(3, 2, 8),
+    blocks: [Uint8Array.of(1, 0, 0, 0, 0, 0)],
+  })
+  const image = new File([tiff], 'image.tif')
+  const nv = new NiiVue({ backend: 'webgl2' })
+  await nv.loadVolumes([{ url: image }])
+
+  const download = spyOn(NVDocument, 'downloadBlob').mockImplementation(
+    () => {},
+  )
+  const save = async (filename: string, isSaveDrawing: boolean) => {
+    await nv.saveVolume({ filename, isSaveDrawing })
+    return new File([download.mock.lastCall?.[0] as Blob], filename)
+  }
+  expect(await nv.loadDrawing(image)).toBe(true)
+  // An assigned bitmap can be a view, and Buffer's slice does not copy.
+  const drawn = nv.drawingVolume as NVImage
+  const img = Buffer.from([9, ...(drawn.img as Uint8Array)]).subarray(1)
+  nv.drawingVolume = { ...drawn, img }
+  const drawings = [
+    image, // a mask can itself be a picture
+    await save('d.nii', true),
+    await save('d.iwi.cbor', true),
+  ]
+  const copy = await save('copy.nii', false)
+  download.mockRestore()
+
+  const placed = async (drawing: File) => {
+    nv.closeDrawing()
+    expect(await nv.loadDrawing(drawing)).toBe(true)
+    return Array.from(nv.drawingVolume?.img as Uint8Array).indexOf(1)
+  }
+  for (const drawing of drawings) expect(await placed(drawing)).toBe(3)
+  await nv.loadVolumes([{ url: copy }])
+  expect(nv.volumes[0].isOrientationUnknown).toBe(true)
+  for (const drawing of drawings.slice(0, 2))
+    expect(await placed(drawing)).toBe(3)
 })
 
 test('noSpatialTransformOtherDims_refused', async () => {

@@ -235,7 +235,12 @@ async function streamVolume(
     )
     return isMgh
       ? { hdr, img, labelTable: mgh.settleLabels(hdr, img, tail) }
-      : { hdr, img }
+      : {
+          hdr,
+          img,
+          isOrientationUnknown:
+            headerOf === nii.readHeader && nii.isUnoriented(hdr),
+        }
   } catch (e) {
     if (e instanceof VolumeTooLargeError) throw e
     log.debug(`streamed load failed; reading the whole file`, e)

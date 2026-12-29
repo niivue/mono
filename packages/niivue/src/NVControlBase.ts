@@ -311,6 +311,7 @@ import {
   cloneNiftiHeader,
   dimsForFrames,
   frameHistogram,
+  headerInDisplayOrder,
   isSameGrid,
   remapDrawingToRAS,
   reorientDrawingToNative,
@@ -321,6 +322,7 @@ import {
   transformFields,
   unifySpatialUnits,
   volumeTR,
+  voxelsInDisplayOrder,
 } from '@/volume/utils'
 import { assignUniqueVolumeIds, uniqueVolumeId } from '@/volume/volumeIds'
 import { releasePageWorkers, retainPageWorkers } from '@/workers/pageWorker'
@@ -8416,7 +8418,13 @@ export default class NiiVue extends EventTarget {
       return false
     }
     if (!this._checkBounds(volumes, volumeByIndex, 'Volume')) return false
-    const volume = volumes[volumeByIndex]
+    // A drawing is on the background's grid.
+    const volume = volumes[isSaveDrawing ? 0 : volumeByIndex]
+    const outName = filename || 'image.nii'
+    // Readers ignore the affine of a NIfTI with both transform codes 0, so a
+    // picture stored top row first would reopen upside down.
+    const isDisplayOrder =
+      !!volume.isOrientationUnknown && /\.nii(\.gz)?$/i.test(outName)
     let hdr = volume.hdr
     let imgBuffer: ArrayBuffer
     if (isSaveDrawing) {
@@ -8440,12 +8448,12 @@ export default class NiiVue extends EventTarget {
         hdr.intent_code = NiiIntentCode.NIFTI_INTENT_LABEL
         hdr.intent_name = 'freesurfer'
       }
-      // Reorient drawing from RAS to native voxel order
-      const nativeDrawing = reorientDrawingToNative(
-        volume,
-        getDrawingBitmap(this.model.drawingVolume),
-      )
-      imgBuffer = nativeDrawing.buffer as ArrayBuffer
+      // The bitmap is in displayed (RAS) order.
+      const bitmap = getDrawingBitmap(this.model.drawingVolume)
+      // Copied: the bitmap can be a view of a larger buffer.
+      imgBuffer = new Uint8Array(
+        isDisplayOrder ? bitmap : reorientDrawingToNative(volume, bitmap),
+      ).buffer
     } else {
       if (!volume.img) {
         log.debug('Volume has no image data')
@@ -8463,12 +8471,17 @@ export default class NiiVue extends EventTarget {
           dims: dimsForFrames(hdr.dims, nFrame4D),
         })
       }
+      if (isDisplayOrder)
+        imgBuffer = voxelsInDisplayOrder(
+          volume,
+          hdr.numBitsPerVoxel / 8,
+          imgBuffer,
+        )
     }
-    const buffer = await NVVolume.writeVolume(
-      filename || 'image.nii',
-      hdr,
-      imgBuffer,
-    )
+    if (isDisplayOrder) hdr = headerInDisplayOrder(volume, hdr)
+    const buffer = await NVVolume.writeVolume(outName, hdr, imgBuffer, {
+      isOrientationUnknown: isDisplayOrder,
+    })
     const outBytes = new Uint8Array(buffer)
     if (!filename) {
       return outBytes
@@ -9354,7 +9367,16 @@ export default class NiiVue extends EventTarget {
       // index). Any other grid (e.g. a DICOM SEG in its frame order, or a
       // flipped copy) loads only if voxel-aligned.
       const hasTransform = nii.hdr.sform_code > 0 || nii.hdr.qform_code > 0
-      const sameDims = validateDrawingDimensions(nd, back.hdr.dims)
+      // On an image of unknown orientation it goes where it would itself be
+      // displayed: a picture's rows are flipped, a NIfTI's (saveVolume) are not.
+      const own =
+        !hasTransform && back.isOrientationUnknown
+          ? { ...back, hdr: nii.hdr }
+          : null
+      if (own) NVTransforms.calculateRAS(own)
+      const sameDims = own?.dimsRAS
+        ? validateDrawingDimensions(own.dimsRAS, back.dimsRAS)
+        : validateDrawingDimensions(nd, back.hdr.dims)
       // A raw label array's affine is made up by the reader: never remap it.
       if (!hasTransform && !sameDims) {
         log.warn(
@@ -9367,7 +9389,7 @@ export default class NiiVue extends EventTarget {
           ? reorientDrawingToRAS(back, imgData)
           : remapDrawingToRAS(back, imgData, nd, affine)
       const affine = affineInUnitOf(nii, back)
-      let drawImg = place(affine)
+      let drawImg = own ? reorientDrawingToRAS(own, imgData) : place(affine)
       // A tool can copy the background's affine but label it with another unit.
       if (typeof drawImg === 'string' && affine !== nii.hdr.affine) {
         const asStored = place(nii.hdr.affine)

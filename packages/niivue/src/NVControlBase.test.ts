@@ -487,6 +487,32 @@ describe('setVolumeAffine and the qform', () => {
     expect(await savedCodes(nv)).toEqual([1, 1])
   })
 
+  test('a volume of unknown orientation is saved without a transform', async () => {
+    // Stored top row first, as pictures are, in two frames.
+    const raw = niftiBytes({
+      dims: [2, 2, 1, 2],
+      datatype: 'uint8',
+      voxel: (i) => i,
+    })
+    new DataView(raw.buffer).setFloat32(300, -1, true) // srow_y[1]
+    const nv = new NiiVue()
+    await nv.loadVolumes([
+      { url: new File([raw], 'a.nii'), isOrientationUnknown: true },
+    ])
+    expect(await savedCodes(nv)).toEqual([0, 0])
+    // Readers ignore the affine, so the voxels are in the displayed order.
+    const saved = (await nv.saveVolume()) as Uint8Array
+    expect([...saved.slice(352)]).toEqual([2, 3, 0, 1, 6, 7, 4, 5])
+
+    // Without codes a negative pixdim is what flips; a saved copy must not.
+    new DataView(raw.buffer).setInt16(254, 0, true) // sform_code
+    new DataView(raw.buffer).setFloat32(84, -1, true) // pixdim[2]
+    await nv.loadVolumes([{ url: new File([raw], 'b.nii') }])
+    const flipped = (await nv.saveVolume()) as Uint8Array<ArrayBuffer>
+    await nv.loadVolumes([{ url: new File([flipped], 'c.nii') }])
+    expect(await nv.saveVolume()).toEqual(flipped)
+  })
+
   test('loading deferred 4D frames keeps a moved qform', async () => {
     const raw = niftiBytes({
       dims: [2, 2, 2, 4],

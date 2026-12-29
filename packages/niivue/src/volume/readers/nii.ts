@@ -7,6 +7,35 @@ import { swapToNativeEndian } from '@/volume/utils'
 export const extensions = ['nii', 'nii.gz', 'hdr']
 export const type = 'nii'
 
+/** An Analyze 7.5 header is NIfTI-1's 348 bytes without its magic. */
+function isAnalyze(raw: ArrayBuffer): boolean {
+  const view = new DataView(raw)
+  const size = Math.min(view.getUint32(0, true), view.getUint32(0, false))
+  return size === 348 && !nifti.isNIFTI1(raw, true)
+}
+
+/**
+ * An Analyze header as a NIfTI pair's. Bytes that Analyze uses for other fields
+ * are cleared, so both transform codes are 0 (unknown). SPM's scale and offset
+ * (funused1, funused2) lie where NIfTI keeps them.
+ */
+function analyzeToNifti(raw: ArrayBuffer): ArrayBuffer {
+  const bytes = new Uint8Array(raw.slice(0, 348))
+  bytes[39] = 0 // hkey_un0
+  bytes.fill(0, 56, 70) // vox_units, cal_units, unused1
+  bytes.fill(0, 74, 76) // dim_un0
+  bytes.fill(0, 120, 123) // funused3
+  bytes[123] = 16 // Analyze times are in ms
+  bytes.fill(0, 132, 148) // compressed, verified, glmax, glmin
+  bytes.fill(0, 252) // orient, originator, patient and scan text
+  bytes.set([0x6e, 0x69, 0x31], 344) // 'ni1'
+  return bytes.buffer
+}
+
+/** Both transform codes are 0: the file states no orientation. */
+export const isUnoriented = (hdr: NIFTI1 | NIFTI2): boolean =>
+  hdr.qform_code < 1 && hdr.sform_code < 1
+
 /** The header of a detached pair, or null for a single file. */
 function readPairHeader(raw: ArrayBuffer): nifti.NIFTI1 | nifti.NIFTI2 | null {
   const view = new DataView(raw)
@@ -33,11 +62,16 @@ export async function read(
   buffer: ArrayBuffer,
   _name?: string,
   pairedImgData: ArrayBuffer | null = null,
-): Promise<{ hdr: NIFTI1 | NIFTI2; img: ArrayBuffer | TypedVoxelArray }> {
+): Promise<{
+  hdr: NIFTI1 | NIFTI2
+  img: ArrayBuffer | TypedVoxelArray
+  isOrientationUnknown?: boolean
+}> {
   // Inflate once (native, far faster than nifti-reader-js's fflate) and parse
   // header and image from the same buffer.
   const raw = await maybeDecompress(buffer)
-  const pairHdr = pairedImgData && readPairHeader(raw)
+  const pairHdr =
+    pairedImgData && readPairHeader(isAnalyze(raw) ? analyzeToNifti(raw) : raw)
   const hdr = pairHdr || (nifti.readHeader(raw) as nifti.NIFTI1 | nifti.NIFTI2)
   // nifti.readImage sizes the payload from dims 1-5; NiiVue frames span dims 4-6.
   const nVox = [1, 2, 3, 4, 5, 6].reduce(
@@ -63,10 +97,8 @@ export async function read(
     hdr.vox_offset = hdr instanceof nifti.NIFTI2 ? 544 : 352
   }
 
-  return {
-    img: img,
-    hdr: hdr as unknown as NIFTI1 | NIFTI2,
-  }
+  const header = hdr as unknown as NIFTI1 | NIFTI2
+  return { img, hdr: header, isOrientationUnknown: isUnoriented(header) }
 }
 
 /** Caps a lying vox_offset's allocation; far above real extensions (DICOM/XML, a few MB). */

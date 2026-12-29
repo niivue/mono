@@ -1705,6 +1705,55 @@ export function reorientRGBA(
   )
 }
 
+/** Every frame of a volume's native-order voxels in displayed (RAS) order. */
+export function voxelsInDisplayOrder(
+  volume: NVImage,
+  bytesPerVoxel: number,
+  img: ArrayBuffer,
+): ArrayBuffer {
+  const { dimsRAS, img2RASstart, img2RASstep } = volume
+  if (!dimsRAS || !img2RASstart || !img2RASstep) return img
+  if (isIdentityPermutation(volume)) return img
+  const frameBytes = dimsRAS[1] * dimsRAS[2] * dimsRAS[3] * bytesPerVoxel
+  const out = new Uint8Array(img.byteLength)
+  for (let at = 0; at < out.length; at += frameBytes)
+    out.set(
+      reorientRGBA(
+        new Uint8Array(img, at, frameBytes),
+        bytesPerVoxel,
+        dimsRAS,
+        img2RASstart,
+        img2RASstep,
+      ),
+      at,
+    )
+  return out.buffer
+}
+
+/** The header for a volume's voxels in displayed (RAS) order. */
+export function headerInDisplayOrder(
+  volume: NVImage,
+  hdr: NIFTI1 | NIFTI2,
+): NIFTI1 | NIFTI2 {
+  const { dimsRAS, pixDimsRAS } = volume
+  if (!dimsRAS || !pixDimsRAS) return hdr
+  const [, dx, dy, dz] = pixDimsRAS.map(Math.abs)
+  return cloneNiftiHeader(hdr, {
+    dims: [
+      Math.max(3, hdr.dims[0]),
+      ...dimsRAS.slice(1, 4),
+      ...hdr.dims.slice(4),
+    ],
+    pixDims: [1, dx, dy, dz, ...hdr.pixDims.slice(4)],
+    affine: [
+      [dx, 0, 0, 0],
+      [0, dy, 0, 0],
+      [0, 0, dz, 0],
+      [0, 0, 0, 1],
+    ],
+  })
+}
+
 // Own loop: the generic byte loop in extractChunkBytesReoriented is 8-23%
 // slower for 3-byte voxels.
 function reorientRGB24(

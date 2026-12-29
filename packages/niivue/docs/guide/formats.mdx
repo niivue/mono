@@ -30,12 +30,12 @@ Built into `@niivue/niivue`.
 
 | Format | Extensions | Notes |
 |---|---|---|
-| [NIfTI](https://brainder.org/2012/09/23/the-nifti-file-format/) | `.nii` `.nii.gz` `.hdr` with `.img` | NIfTI-1 and NIfTI-2. Complex images show their real part. 64-bit integers load as 32-bit, or as float32 when out of range. Given a `.hdr` URL, NiiVue finds the `.img` beside it. Analyze 7.5 pairs are not read |
+| [NIfTI](https://brainder.org/2012/09/23/the-nifti-file-format/) | `.nii` `.nii.gz` `.hdr` with `.img` | NIfTI-1 and NIfTI-2. Complex images show their real part. 64-bit integers load as 32-bit, or as float32 when out of range. Given a `.hdr` URL, NiiVue finds the `.img` beside it. Analyze 7.5 pairs load without an orientation: no labels or cube are drawn, and left and right may be swapped. 1-bit Analyze masks are not read |
 | [NRRD](https://teem.sourceforge.net/nrrd/format.html) | `.nrrd` `.nhdr` | `.nhdr` needs its [data file](#headers-with-a-separate-data-file) |
 | [MRtrix](https://mrtrix.readthedocs.io/en/latest/getting_started/image_data.html) | `.mif` `.mih` | `.mih` needs its data file |
 | [AFNI](https://afni.nimh.nih.gov/pub/dist/doc/program_help/README.attributes.html) | `.HEAD` with `.BRIK` | Given a `.HEAD` URL, NiiVue finds the `.BRIK` beside it |
 | [FreeSurfer](https://surfer.nmr.mgh.harvard.edu/fswiki/FsTutorial/MghFormat) | `.mgh` `.mgz` | |
-| [MetaImage (ITK)](https://itk.org/Wiki/ITK/MetaIO/Documentation) | `.mha` `.mhd` | `.mhd` needs its data file |
+| [MetaImage (ITK)](https://itk.org/Wiki/ITK/MetaIO/Documentation) | `.mha` `.mhd` | Binary or text voxels, and 8-bit RGB or RGBA. Other multi-channel images are not read. `.mhd` needs its data file |
 | ITK-Wasm image | `.iwi.cbor` | |
 | ECAT7 | `.v` | PET |
 | [DSI Studio](https://dsi-studio.labsolver.org/) | `.fib` `.fz` `.gqi` `.qsdr` `.src` | Also `.src.gz` |

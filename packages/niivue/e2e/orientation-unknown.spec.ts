@@ -3,9 +3,9 @@ import { webgpuUse } from './launchOptions'
 import { test } from './sharedPage'
 import { syntheticVolume } from './syntheticVolume'
 
-// A background that records no orientation (here a PNG, read in the load
-// worker) shows no edge letters, compass or cube; the settings stay as set, so
-// a NIfTI background, even with qform_code and sform_code 0, shows them.
+// A background that records no orientation (a PNG, or a NIfTI with qform_code
+// and sform_code 0, read in the load worker) shows no edge letters, compass or
+// cube; the settings stay as set, so an oriented NIfTI background shows them.
 
 test.use(webgpuUse)
 
@@ -31,9 +31,10 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const c = new OffscreenCanvas(32, 32)
       c.getContext('2d').fillRect(8, 8, 16, 16)
       const png = new File([await c.convertToBlob()], 'a.png')
-      const bytes = await synth({ name: 'b.nii' }).arrayBuffer()
+      const nifti = synth({ name: 'b.nii' })
+      const bytes = await nifti.arrayBuffer()
       new DataView(bytes).setInt16(254, 0, true)
-      const nifti = new File([bytes], 'b.nii')
+      const uncoded = new File([bytes], 'c.nii')
 
       const nv = new NiiVue({ backend: '${backend}', sliceCompassSize: 2 })
       await nv.attachToCanvas(h.makeCanvas(400, 400))
@@ -69,12 +70,15 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const saved = nv.serializeDocument()
       await nv.loadVolumes([{ url: nifti }, { url: png }])
       shown.nifti = await drawn()
+      await nv.loadVolumes([{ url: uncoded }])
+      shown.uncoded = await drawn()
       await nv.loadDocument(new File([saved], 'a.nvd'))
       shown.document = await drawn()
       return { shown, settings: settings() }
     })()`)
     test.skip(!!result.skip, result.skip)
     expect(result.shown.png).toEqual([0, 0, 0])
+    expect(result.shown.uncoded).toEqual([0, 0, 0])
     expect(Math.min(...result.shown.nifti)).toBeGreaterThan(20)
     expect(result.shown.document).toEqual([0, 0, 0])
     expect(result.settings).toEqual([true, 2, true])

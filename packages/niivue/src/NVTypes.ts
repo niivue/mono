@@ -268,12 +268,13 @@ export type NVImage = {
    */
   selectedLabels?: number[]
   /**
-   * The source records no anatomical orientation (a picture, a TIFF, an OME-Zarr
-   * that states none). While the background volume is marked, the orientation
-   * letters, slice compasses and orientation cube are not drawn, whatever their
-   * settings. Moving the volume (`setVolumeAffine`, `applyVolumeTransform`) keeps
-   * the mark; `setVolume(i, { isOrientationUnknown: false })` clears it once the
-   * affine is anatomical. Unset: known, as for any NIfTI.
+   * The source records no anatomical orientation (a picture, a TIFF, an Analyze
+   * pair, a NIfTI or OME-Zarr that states none). While the background volume is
+   * marked, the orientation letters, slice compasses and orientation cube are
+   * not drawn, whatever their settings. Moving the volume (`setVolumeAffine`,
+   * `applyVolumeTransform`) keeps the mark; `setVolume(i, {
+   * isOrientationUnknown: false })` clears it once the affine is anatomical.
+   * Unset: known.
    */
   isOrientationUnknown?: boolean
   /** Whether this volume has imaginary data (complex) */

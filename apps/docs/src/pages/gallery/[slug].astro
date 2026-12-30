@@ -15,10 +15,16 @@ export async function getStaticPaths() {
 type Props = { example: CollectionEntry<'gallery'>['data'] }
 
 const { example } = Astro.props
+const notebook = !example.page
 const live = new URL(example.page, examplesBase).href
 const source = `${repoUrl}/blob/main/${example.source}`
+const colab = source.replace(
+  'https://github.com/',
+  'https://colab.research.google.com/github/',
+)
 // App scripts are TypeScript; example pages are JavaScript.
-const lang = (name: string) => (name.endsWith('.ts') ? 'ts' : 'js')
+const lang = (name: string) =>
+  notebook ? 'python' : name.endsWith('.ts') ? 'ts' : 'js'
 ---
 
 <StarlightPage
@@ -36,22 +42,35 @@ const lang = (name: string) => (name.endsWith('.ts') ? 'ts' : 'js')
   {example.summary && <p>{example.summary}</p>}
   <div class="nv-viewer not-content">
     <div class="nv-viewer-bar">
-      <span class="url">{example.page}</span>
-      <a href={live} target="_blank" rel="noopener noreferrer">Open full page</a>
-      <a href={source} target="_blank" rel="noopener noreferrer">Source</a>
+      <span class="url">{example.page || example.source.split('/').pop()}</span>
+      {
+        notebook ? (
+          <a href={colab} target="_blank" rel="noopener noreferrer">Open in Colab</a>
+        ) : (
+          <a href={live} target="_blank" rel="noopener noreferrer">Open full page</a>
+        )
+      }
+      <a href={source} target="_blank" rel="noopener noreferrer">{notebook ? 'GitHub' : 'Source'}</a>
     </div>
-    <iframe
-      src={live}
-      title={example.title}
-      allow="fullscreen; clipboard-write"
-      loading="lazy"></iframe>
+    {
+      notebook ? (
+        example.image && <img src={withBase(example.image)} alt={`${example.title} in a notebook`} />
+      ) : (
+        <iframe
+          src={live}
+          title={example.title}
+          allow="fullscreen; clipboard-write"
+          loading="lazy"
+        />
+      )
+    }
   </div>
   <!-- Left out of search: the code would match nearly every query. -->
   <h2 data-pagefind-ignore>Code</h2>
   <div data-pagefind-ignore>
     {
-      example.files.length === 1 ? (
-        <Code code={example.files[0].code} lang={lang(example.files[0].name)} title={example.files[0].name} />
+      notebook || example.files.length === 1 ? (
+        example.files.map((f) => <Code code={f.code} lang={lang(f.name)} title={f.name} />)
       ) : (
         <Tabs>
           {example.files.map((f) => (
@@ -90,6 +109,11 @@ const lang = (name: string) => (name.endsWith('.ts') ? 'ts' : 'js')
 
   .nv-viewer-bar a:hover {
     color: #fff;
+  }
+
+  img {
+    display: block;
+    margin: 0 auto;
   }
 
   iframe {

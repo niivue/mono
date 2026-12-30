@@ -103,8 +103,11 @@ from pathlib import Path
 
 task = asyncio.ensure_future(nv.serialize_document())
 # in the next cell:
-Path("scene.nvd").write_bytes(bytes(task.result()))
+Path("scene.nvd").write_bytes(task.result())
 ```
+
+Notebooks limit a message to 10 MB, so a document over about 7 MB raises an
+error here. Use `save_document` for those.
 
 Keep your own data in the document with `custom_data`: any JSON value,
 saved with it and restored when it is loaded.

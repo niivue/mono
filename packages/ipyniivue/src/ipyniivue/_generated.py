@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from enum import IntEnum
 from typing import Any
 
 import anywidget
@@ -67,6 +68,49 @@ NIIVUE_EVENT_NAMES: frozenset[str] = frozenset({
 })
 
 
+class ColormapType(IntEnum):
+    MIN_TO_MAX = 0
+    ZERO_TO_MAX_TRANSPARENT_BELOW_MIN = 1
+    ZERO_TO_MAX_TRANSLUCENT_BELOW_MIN = 2
+
+
+class DragMode(IntEnum):
+    NONE = 0
+    CONTRAST = 1
+    MEASUREMENT = 2
+    PAN = 3
+    SLICER_3D = 4
+    CALLBACK_ONLY = 5
+    ROI_SELECTION = 6
+    ANGLE = 7
+    CROSSHAIR = 8
+    WINDOWING = 9
+    CROSSHAIR_PAN = 10
+    SLICE = 11
+
+
+class MultiplanarType(IntEnum):
+    AUTO = 0
+    COLUMN = 1
+    GRID = 2
+    ROW = 3
+
+
+class ShowRender(IntEnum):
+    NEVER = 0
+    ALWAYS = 1
+    AUTO = 2
+
+
+class SliceType(IntEnum):
+    AXIAL = 0
+    CORONAL = 1
+    SAGITTAL = 2
+    MULTIPLANAR = 3
+    RENDER = 4
+    NONE = 5
+
+
 class _GeneratedNiiVue(anywidget.AnyWidget):
     """Auto-generated reactive properties and command methods.
 
@@ -90,17 +134,11 @@ class _GeneratedNiiVue(anywidget.AnyWidget):
     # does not pin base64 strings in trait state forever.
     _msg_inbox_ack = traitlets.Int(0).tag(sync=True)
 
-    # Synthetic outbox for JS-to-Python messages. anywidget 0.9.x +
-    # ipywidgets 8.x do not reliably route `model.send()` from JS
-    # through Python's `on_msg` callbacks in our setup; the
-    # message succeeds JS-side but vanishes before reaching the
-    # Python widget. As a workaround, JS writes outbound
-    # messages here (a Dict trait with a monotonic seq), Python
-    # observes `change:_msg_outbox`, and `widget.NiiVue` routes
-    # the body through `_dispatch_message`. State-update is the
-    # same channel the seed-step uses, which is verifiably
-    # reliable end-to-end.
-    _msg_outbox = traitlets.Dict({}).tag(sync=True)
+    # JS-to-Python messages, as {seq, body} items: `model.send()` from JS
+    # does not reliably reach `on_msg`. A list, since a frontend may merge
+    # several state updates into one. JS drops items up to the ack.
+    _msg_outbox = traitlets.List([]).tag(sync=True)
+    _msg_outbox_ack = traitlets.Int(0).tag(sync=True)
 
     # Reactive properties (read+write, synced)
     annotation_active_group = traitlets.Unicode(None, allow_none=True).tag(sync=True)

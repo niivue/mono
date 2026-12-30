@@ -10,7 +10,12 @@ let undoTop: number | undefined
 
 const listeners: Record<string, (e: unknown) => void> = {}
 
+const viewers: FakeNiiVue[] = []
 class FakeNiiVue {
+  linkedTo?: unknown[]
+  constructor() {
+    viewers.push(this)
+  }
   registerVolumeTransform() {}
   addEventListener(name: string, h: (e: unknown) => void) {
     listeners[name] = h
@@ -47,6 +52,10 @@ class FakeNiiVue {
       }
     })
   }
+  broadcastTo(targets: unknown[]) {
+    this.linkedTo = targets
+  }
+  destroy() {}
   setOpacity() {
     log.push('setOpacity')
   }
@@ -72,7 +81,11 @@ mock.module('@niivue/nv-ext-drawing', () => ({
 
 const g = globalThis as Record<string, unknown>
 g.document = {
-  createElement: () => ({ style: {}, addEventListener() {} }),
+  createElement: () => ({
+    style: {},
+    addEventListener() {},
+    appendChild() {},
+  }),
 }
 g.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0)
 
@@ -82,7 +95,11 @@ const { default: widget } = await import(
 
 type Handler = () => void
 function fakeModel() {
-  const values: Record<string, unknown> = { _anywidget_id: crypto.randomUUID() }
+  // Every viewer has the same _anywidget_id: it names the Python class.
+  const values: Record<string, unknown> = {
+    _anywidget_id: 'ipyniivue.widget.NiiVue',
+    _viewer_id: crypto.randomUUID(),
+  }
   const handlers: Record<string, Handler[]> = {}
   const responses: { req_id: number; ok: boolean; result?: unknown }[] = []
   const events: [string, unknown][] = []
@@ -92,10 +109,11 @@ function fakeModel() {
     get: (k: string) => values[k],
     set: (k: string, v: unknown) => {
       values[k] = v
-      const body = (v as { body?: { kind?: string } })?.body
-      if (k === '_msg_outbox' && body?.kind === 'response')
+      if (k !== '_msg_outbox') return
+      const body = (v as { body: { kind?: string } }[]).at(-1)?.body
+      if (body?.kind === 'response')
         responses.push(body as (typeof responses)[number])
-      if (k === '_msg_outbox' && body?.kind === 'event') {
+      if (body?.kind === 'event') {
         const { name, detail } = body as { name: string; detail: unknown }
         events.push([name, values.annotation_undo_top])
         details[name] = detail
@@ -202,4 +220,45 @@ test('a forwarded pointerEvent keeps its button and modifiers', async () => {
     voxel: [1, 2, 3],
     pointerEvent: { type: 'pointerup', button: 2, ctrlKey: true },
   })
+})
+
+// Links follow the target's life: it can appear after broadcast_to and close later.
+test('broadcastTo links a viewer once it mounts and drops it when it closes', async () => {
+  viewers.length = 0
+  const { model } = await mounted()
+  const late = fakeModel()
+  model.send('broadcastTo', [[late.model.get('_viewer_id')]])
+  await tick()
+  expect(viewers[0].linkedTo).toEqual([])
+  const close = await widget.initialize({ model: late.model })
+  await widget.render({ model: late.model, el: { appendChild() {} } })
+  expect(viewers[0].linkedTo).toEqual([viewers[1]])
+  close()
+  expect(viewers[0].linkedTo).toEqual([])
+})
+
+// Colab merges state updates while the kernel is busy: only the last one arrives.
+test('messages wait in the outbox until Python acknowledges them', async () => {
+  const { model } = await mounted()
+  const waiting = () =>
+    (model.get('_msg_outbox') as { body: { name?: string } }[]).map(
+      (m) => m.body.name ?? 'response',
+    )
+  model.set('_msg_outbox_ack', 1e6) // drop what mounting sent
+  listeners.locationChange?.({ detail: 1 })
+  model.set('_msg_outbox_ack', 0)
+  model.send('getOpacity')
+  await tick()
+  listeners.annotationChanged?.({ detail: 2 })
+  listeners.locationChange?.({ detail: 3 })
+  listeners.locationChange?.({ detail: 4 }) // replaces only the previous move
+  expect(waiting()).toEqual([
+    'locationChange',
+    'response',
+    'annotationChanged',
+    'locationChange',
+  ])
+  model.set('_msg_outbox_ack', 2e6) // by another page showing this widget
+  listeners.locationChange?.({ detail: 4 })
+  expect(model.get('_msg_outbox')).toMatchObject([{ seq: 2e6 + 1 }])
 })

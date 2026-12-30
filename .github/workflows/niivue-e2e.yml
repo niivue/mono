@@ -43,6 +43,9 @@ on:
       - 'packages/uikit/**'
       - 'packages/dev-images/**'
       - 'packages/nv-ext-tile/**'
+      - 'packages/ipyniivue/scripts/**'
+      - 'packages/ipyniivue/src/**'
+      - 'packages/ipyniivue/tests/**'
       - 'packages/nv-mcp/src/**'
       - 'apps/demo-ext-tile/**'
       - 'apps/demo-uikit/**'
@@ -58,6 +61,9 @@ on:
       - 'packages/uikit/**'
       - 'packages/dev-images/**'
       - 'packages/nv-ext-tile/**'
+      - 'packages/ipyniivue/scripts/**'
+      - 'packages/ipyniivue/src/**'
+      - 'packages/ipyniivue/tests/**'
       - 'packages/nv-mcp/src/**'
       - 'apps/demo-ext-tile/**'
       - 'apps/demo-uikit/**'
@@ -116,6 +122,8 @@ jobs:
   # (Vulkan for WebGPU; a few tiny canvases, ~10 s). Its niivue and nv-ext-tile
   # sources, tests and fixtures are under the path filters; a dcm2niix or
   # Playwright bump that changes only bun.lock is not.
+  #
+  # Last, ipyniivue's widget.js in a page, without Python or Jupyter.
   demo-ext-tile:
     runs-on: ubuntu-26.04
     steps:
@@ -134,6 +142,9 @@ jobs:
 
       - name: nv-ext-tile standalone e2e
         run: bunx nx e2e nv-ext-tile
+
+      - name: ipyniivue widget e2e
+        run: bunx nx e2e ipyniivue
 
   # The render-* reference specs on SwiftShader (see the header). Sharded so
   # the single-worker run stays short; synthetic data, so no LFS pull.

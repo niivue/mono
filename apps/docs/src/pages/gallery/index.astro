@@ -1,6 +1,7 @@
 ---
 import { getCollection } from 'astro:content'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import { NOTEBOOKS_SECTION } from '../../lib/gallery'
 import { withBase } from '../../site'
 
 const cards = (await getCollection('gallery'))
@@ -38,7 +39,7 @@ const sections = Map.groupBy(cards, (c) => c.section)
     </div>
     {
       [...sections].map(([section, list]) => (
-        <section data-section={section}>
+        <section data-section={section} id={section === NOTEBOOKS_SECTION ? 'python' : undefined}>
           <h2>
             {section} <span class="group-count">{list.length}</span>
           </h2>

@@ -7,17 +7,40 @@ sidebar:
 ---
 
 import { TabItem, Tabs } from '@astrojs/starlight/components'
+import { withBase } from '../../../apps/docs/src/site'
 
 ipyniivue puts a NiiVue viewer in a Jupyter notebook. You control it from
 Python: load brain images and meshes, change how they look, and find out
 where the user clicked. Use it when your data and analysis already live in
 Python, with NumPy or nibabel, and you want to look at the results without
-leaving the notebook.
+leaving the notebook. It runs in JupyterLab, VS Code, Google Colab and marimo.
+
+**[Python examples](/gallery/#python)**: notebooks with a picture, the code
+and a link that opens them in Google Colab.
+
+<div class="not-content py-examples">
+  {[
+    ['layout', 'Layout and mosaic'],
+    ['vox-stats', 'Statistical overlays'],
+    ['mesh-layers', 'Mesh layers'],
+    ['tract-groups', 'Tract groups'],
+  ].map(([slug, title]) => (
+    <a href={withBase(`gallery/python-${slug}/`)}>
+      <img src={withBase(`img/gallery/python-${slug}.webp`)} alt={title} loading="lazy" />
+    </a>
+  ))}
+</div>
+
+<style>{`
+  .py-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; }
+  .py-examples img { width: 100%; aspect-ratio: 1; object-fit: cover; object-position: bottom; }
+`}</style>
 
 These pages describe version 3, which is built on the NiiVue in this
 repository. Version 2 is a separate project,
 [niivue/ipyniivue](https://github.com/niivue/ipyniivue), built on the older
-NiiVue, with a different API.
+NiiVue. Its code needs changes to run on version 3: see
+[Moving from version 2](#moving-from-version-2).
 
 ## Install
 
@@ -56,9 +79,8 @@ pixi run -e notebook lab
 </Tabs>
 
 The `examples` extra brings JupyterLab, plus NumPy and nibabel for loading
-arrays. `pip install -e .` installs the widget alone. The pixi environment
-has JupyterLab but not NumPy or nibabel, so use pip if you want to load
-arrays.
+arrays. `pip install -e .` installs the widget alone, and
+`pip install -e ".[arrays]"` adds only NumPy and nibabel.
 
 ## Your first viewer
 
@@ -70,14 +92,15 @@ nv = NiiVue(is_colorbar_visible=True)
 display(nv)
 
 nv.add_volume_from_url(
-    "https://niivue.github.io/mono/volumes/mni152.nii.gz",
+    "https://data.niivue.com/mni152.nii.gz",
     cal_min=30,
     cal_max=80,
 )
 ```
 
 This shows a brain template with a colorbar. The viewer is as wide as the
-notebook and 600 pixels tall.
+notebook and 600 pixels tall. Set `height` for another size:
+`NiiVue(height=400)`, or `nv.height = 400` later.
 
 ## Settings and commands
 
@@ -90,7 +113,14 @@ nv.is_colorbar_visible = False
 nv.background_color = [0.2, 0.2, 0.2, 1]
 ```
 
-They also follow the viewer: when NiiVue changes a setting (loading a
+`NiiVue(...)` rejects a name it does not know. A misspelled property set
+later raises no error and does nothing, as with any Python object.
+
+Numbered settings have names: `nv.slice_type = SliceType.RENDER`, with
+`SliceType`, `MultiplanarType`, `ShowRender`, `DragMode` and `ColormapType`
+imported from `ipyniivue`.
+
+Settings also follow the viewer: when NiiVue changes a setting (loading a
 document, say), the Python property updates.
 
 Actions are methods, also in snake case: `setVolume` becomes `set_volume`.
@@ -124,7 +154,7 @@ nv = NiiVue(backend="webgl2")
 
 By default NiiVue uses WebGPU and falls back to WebGL2 when the browser
 does not support it. `backend` can only be set when you create the viewer.
-The example notebooks ask for `"webgl2"` because the headless browsers used
+Most example notebooks ask for `"webgl2"` because the headless browsers used
 for automated tests often lack WebGPU.
 
 ## Where to go next
@@ -135,8 +165,46 @@ for automated tests often lack WebGPU.
   3D view, and sliders that control the viewer.
 - [Results and saving](/packages/ipyniivue/results/): clicks, values,
   screenshots, drawings and image processing.
-- The [example notebooks](https://github.com/niivue/mono/tree/main/packages/ipyniivue/examples)
-  port many of the NiiVue demos to Python.
+- [Python examples](/gallery/#python): notebooks with pictures and code.
+
+## In each notebook
+
+- **JupyterLab**: nothing to set up.
+- **VS Code**: install the Python and Jupyter extensions.
+- **Google Colab**: allow third-party widgets first, once per notebook:
+
+  ```python
+  from google.colab import output
+
+  output.enable_custom_widget_manager()
+  ```
+
+  Colab ignores widget updates from a background task once its cell has
+  finished. The viewer's methods still work there, after up to a second, but
+  set its properties, such as `nv.slice_type`, and update other widgets from a
+  cell or a callback.
+
+- **marimo**: make the viewer the last expression of its cell, instead of
+  calling `display`.
+
+To link viewers with `broadcast_to`, show them in one output, for example with
+`ipywidgets.HBox([left, right])`. VS Code and Colab can keep separate outputs
+apart.
+
+## Moving from version 2
+
+To stay on version 2, install `"ipyniivue<3"`. Version 3 is a new API:
+
+| Version 2 | Version 3 |
+|---|---|
+| `nv.load_volumes([{"path": "a.nii.gz"}])` | `nv.add_volume_from_path("a.nii.gz")` |
+| `nv.add_volume(Volume(url=url, cal_min=30))` | `nv.add_volume({"url": url, "calMin": 30})` |
+| `nv.volumes[0].colormap = "hot"` | `nv.set_volume(0, {"colormap": "hot"})` |
+| `nv.opts.is_colorbar = True` | `nv.is_colorbar_visible = True` |
+| `nv.set_slice_type(SliceType.RENDER)` | `nv.slice_type = SliceType.RENDER` |
+| `nv.on_location_change(callback)` | `nv.on("locationChange", callback)` |
+| `nv.save_scene("a.png")` | `nv.download_bitmap("a.png")` |
+| `nv.save_html("a.html")` | No equivalent; `nv.save_document("a.nvd")` keeps the scene |
 
 ## When something does not work
 

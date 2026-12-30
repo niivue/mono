@@ -85,6 +85,11 @@
         "{projectRoot}/src/ipyniivue/static/_widget.template.js"
       ]
     },
+    "e2e": {
+      "command": "bun tests/widget.e2e.ts",
+      "options": { "cwd": "{projectRoot}" },
+      "dependsOn": ["codegen"]
+    },
     "smoke": {
       "command": "bun scripts/pixi-or-skip.ts -e notebook smoke",
       "options": { "cwd": "{projectRoot}" },

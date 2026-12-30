@@ -9,14 +9,19 @@
 // (DOCS_EXAMPLES_BASE=http://localhost:5273/), not /examples/: page paths
 // already start with examples/, and a doubled one captures a blank 404.
 // Each thumbnail is the page's largest canvas, scaled down and saved as WebP.
-import { mkdirSync, writeFileSync } from 'node:fs'
+// Notebooks run in JupyterLab from ipyniivue's Pixi `notebook` environment, on
+// a temporary copy, and show the whole cell output.
+import { spawn } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
 import sharp from 'sharp'
-import { buildGraph, collectGallery } from '../src/lib/gallery'
+import { buildGraph, collectGallery, NOTEBOOKS_DIR } from '../src/lib/gallery'
 
 const WIDTH = 480
+const NOTEBOOK_WIDTH = 960
 const SETTLE_MS = Number(process.env.SETTLE_MS ?? 2500)
 const LOAD_TIMEOUT_MS = 30000
 type Clip = { x: number; y: number; width: number; height: number }
@@ -269,6 +274,62 @@ async function capture(
   return el ? el.screenshot() : page.screenshot()
 }
 
+// JupyterLab over a copy of the notebooks, since it saves their outputs.
+async function startJupyter() {
+  const dir = mkdtempSync(path.join(tmpdir(), 'notebooks-'))
+  cpSync(path.join(repoRoot, NOTEBOOKS_DIR), dir, { recursive: true })
+  const token = crypto.randomUUID()
+  const port = 8899
+  const server = spawn(
+    'pixi',
+    [
+      ...['run', '-e', 'notebook', 'jupyter', 'lab', '--no-browser'],
+      ...[`--port=${port}`, '--ServerApp.port_retries=0'],
+      `--ServerApp.root_dir=${dir}`,
+      `--IdentityProvider.token=${token}`,
+      '--expose-app-in-browser',
+    ],
+    { cwd: path.join(repoRoot, 'packages/ipyniivue'), stdio: 'ignore' },
+  )
+  const url = `http://localhost:${port}`
+  for (let i = 0; ; i++) {
+    const up = await fetch(`${url}/api`).catch(() => null)
+    if (up?.ok) break
+    if (i > 60 || server.exitCode !== null)
+      throw new Error('JupyterLab did not start')
+    await Bun.sleep(500)
+  }
+  return {
+    page: (source: string) =>
+      `${url}/doc/tree/${path.basename(source)}?token=${token}`,
+    stop() {
+      server.kill()
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+async function captureNotebook(page: Page, url: string): Promise<Buffer> {
+  await page.setViewportSize({ width: 1100, height: 1400 })
+  await page.goto(url)
+  await page.waitForFunction(
+    () =>
+      // biome-ignore lint/suspicious/noExplicitAny: JupyterLab's own global
+      (window as any).jupyterapp?.shell.currentWidget?.sessionContext?.session
+        ?.kernel?.status === 'idle',
+  )
+  await page.evaluate(() =>
+    // biome-ignore lint/suspicious/noExplicitAny: JupyterLab's own global
+    (window as any).jupyterapp.commands.execute('notebook:run-all-cells'),
+  )
+  const output = page.locator('.jp-OutputArea', { has: page.locator('canvas') })
+  await output.first().waitFor()
+  await page.waitForTimeout(SETTLE_MS + 5000)
+  const error = page.locator('.jp-OutputArea-output[data-mime-type*=error]')
+  if (await error.count()) throw new Error(await error.first().innerText())
+  return output.first().screenshot()
+}
+
 mkdirSync(outDir, { recursive: true })
 const browser = await chromium.launch({
   args: [
@@ -282,18 +343,25 @@ const context = await browser.newContext({
   viewport: { width: 1000, height: 750 },
   deviceScaleFactor: 1,
 })
+const jupyter = examples.some((e) => !e.page) ? await startJupyter() : null
 const failed: string[] = []
 for (const example of examples) {
   const page = await context.newPage()
   try {
-    const png = await capture(
-      page,
-      new URL(example.page, base).href,
-      SLOW[example.slug] ?? SETTLE_MS,
-      PREPARE[example.slug],
-    )
+    const notebook = !example.page && jupyter
+    const png = notebook
+      ? await captureNotebook(page, notebook.page(example.source))
+      : await capture(
+          page,
+          new URL(example.page, base).href,
+          SLOW[example.slug] ?? SETTLE_MS,
+          PREPARE[example.slug],
+        )
     const webp = await sharp(png)
-      .resize({ width: WIDTH, withoutEnlargement: true })
+      .resize({
+        width: notebook ? NOTEBOOK_WIDTH : WIDTH,
+        withoutEnlargement: true,
+      })
       .webp({ quality: 80 })
       .toBuffer()
     writeFileSync(path.join(outDir, `${example.slug}.webp`), webp)
@@ -306,6 +374,7 @@ for (const example of examples) {
   }
 }
 await browser.close()
+jupyter?.stop()
 if (failed.length) {
   console.error(`Failed: ${failed.join(' ')}`)
   process.exit(1)

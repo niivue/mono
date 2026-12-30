@@ -1,9 +1,11 @@
 # ipyniivue examples
 
+See them with pictures in the [gallery](https://niivue.com/docs/gallery/#python).
+
 `01_hello_volume.ipynb` is the small smoke notebook used by the Nx
 `smoke` target.
 
-The remaining notebooks are first-pass ports of selected
+Most of the others are ports of selected
 `packages/niivue/examples/*.html` demos:
 
 | Notebook | Source demo | Notes |
@@ -26,19 +28,12 @@ The remaining notebooks are first-pass ports of selected
 | `20_freesurfer_clip.ipynb` | `freesurfer.clip.html` | FreeSurfer brainmask and pial mesh with 2D mesh clipping controls |
 | `21_vox_mask.ipynb` | `vox.mask.html` | Background image masking for overlay volumes |
 | `22_vox_thumbnail.ipynb` | `vox.thumbnail.html` | Volume thumbnail loading and visibility controls |
-| `23_ext_imgproc.ipynb` | `imgproc.html` | `@niivue/nv-ext-image-processing` transforms (otsu, removeHaze, conform, connectedLabel) via `nv.apply_image_transform` |
-| `24_ext_drawing.ipynb` | `drawing.html` | `@niivue/nv-ext-drawing` interpolation: draw a few slices, then fill the gaps with `nv.interpolate_drawing_slices` (intensity-guided optional) |
-| `25_save_document.ipynb` | (`nv-ext-save-html` equivalent) | Export the current scene as a portable `.nvd` document with `nv.save_document(filename)` (browser download) or `await nv.serialize_document()` (raw bytes for programmatic use) |
-| `26_data_loading_formats.ipynb` | n/a (legacy ipyniivue port) | Load volumes from URL, local path (`fslmean8.nii.gz` ships next to the notebook), and numpy arrays via nibabel. Demonstrates `add_volume_from_path` / `add_volume_from_array`. Requires `pip install ipyniivue[examples]`. |
+| `23_ext_imgproc.ipynb` | `apps/demo-ext-image-processing/imgproc.html` | `@niivue/nv-ext-image-processing` transforms (otsu, removeHaze, conform, connectedLabel) via `nv.apply_image_transform` |
+| `24_ext_drawing.ipynb` | `apps/demo-ext-drawing/drawing.html` | `@niivue/nv-ext-drawing` interpolation: draw a few slices, then fill the gaps with `nv.interpolate_drawing_slices` (intensity-guided optional) |
+| `25_save_document.ipynb` | n/a | Download the scene as an `.nvd` document, or keep it in Python and open it in a second viewer |
+| `26_data_loading_formats.ipynb` | n/a | Load from a URL, a local file and NumPy arrays (needs `ipyniivue[arrays]`) |
+| `27_linked_viewers.ipynb` | n/a | Two viewers that follow each other with `broadcast_to` |
+| `28_events.ipynb` | n/a | Python callbacks for crosshair moves and clicks |
+| `29_cifti.ipynb` | `cifti.html` | CIFTI-2 label and scalar maps on a cortical surface |
 
-The ports use the public GitHub Pages asset mirror:
-
-```python
-BASE_URL = "https://niivue.github.io/mono"
-VOLUMES = f"{BASE_URL}/volumes"
-MESHES = f"{BASE_URL}/meshes"
-```
-
-Controller notebooks use `ipywidgets` for sliders, dropdowns, and
-checkboxes. These drive Python-to-JavaScript updates and avoid relying on
-NiiVue browser events returning to Python.
+Data comes from `https://data.niivue.com`.

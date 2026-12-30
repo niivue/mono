@@ -5,7 +5,7 @@ import base64
 import pytest
 import traitlets
 
-from ipyniivue import NiiVue
+from ipyniivue import NiiVue, SliceType
 from ipyniivue._generated import _JS_UNDEFINED, _UNSET, _make_args
 from ipyniivue.widget import _decode_js_value
 
@@ -82,3 +82,45 @@ def test_generated_custom_data_takes_any_json_value() -> None:
     assert nv.custom_data is None
     nv.custom_data = {"note": "hello, world!", "ids": [1, 2]}
     assert nv.custom_data == {"note": "hello, world!", "ids": [1, 2]}
+
+
+def test_unknown_constructor_argument_is_rejected() -> None:
+    with pytest.raises(TypeError, match="slice_typ"):
+        NiiVue(slice_typ=SliceType.RENDER)
+    # `layout` is inherited from ipywidgets.
+    assert NiiVue(slice_type=SliceType.RENDER, layout={"width": "50%"}).slice_type == 4
+
+
+def test_broadcast_to_sends_viewer_ids() -> None:
+    a, b, c = NiiVue(), NiiVue(), NiiVue()
+    a.broadcast_to([b, c], {"3d": True})
+    assert a._msg_inbox[-1]["body"]["args"] == [[b._viewer_id, c._viewer_id], {"3d": True}]
+    a.broadcast_to(b)
+    assert a._msg_inbox[-1]["body"]["args"] == [[b._viewer_id]]
+    a.broadcast_to()
+    assert a._msg_inbox[-1]["body"]["args"] == [[]]
+    assert len({a._viewer_id, b._viewer_id, c._viewer_id}) == 3
+
+
+def test_outbox_delivers_each_message_once() -> None:
+    nv = NiiVue()
+    seen = []
+    nv.on("pointerUp", seen.append)
+    items = [
+        {"seq": i, "body": {"kind": "event", "name": "pointerUp", "detail": i}} for i in (1, 2, 3)
+    ]
+    nv._msg_outbox = items[:2]
+    nv._msg_outbox = items
+    assert seen == [1, 2, 3]
+    assert nv._msg_outbox_ack == 3
+
+
+def test_colab_poll_resends_unseen_commands_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    nv = NiiVue()
+    nv.draw_undo()
+    sent: list[str] = []
+    monkeypatch.setattr(nv, "send_state", sent.append)
+    seq = nv._msg_inbox[-1]["seq"]
+    for seen in (seq, seq - 1, seq - 1):
+        nv._handle_custom_msg({"inbox_seen": seen}, [])
+    assert sent == ["_msg_inbox"]

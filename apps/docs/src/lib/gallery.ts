@@ -2,13 +2,16 @@
 // examples/index.html give the order, grouping and link text, and the
 // repository knowledge graph (nx-tools/repo-graph.ts) gives each page's
 // summary and the scripts it loads. The demo apps listed on the Pages site's
-// own index (.github/pages/index.html) follow, under that page's headings.
+// own index (.github/pages/index.html) follow, under that page's headings,
+// then the ipyniivue notebooks.
 import { spawnSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 export const EXAMPLES_DIR = 'packages/niivue/examples'
 export const PAGES_INDEX = '.github/pages/index.html'
+export const NOTEBOOKS_DIR = 'packages/ipyniivue/examples'
+export const NOTEBOOKS_SECTION = 'Python notebooks'
 
 // Pages left out of the gallery.
 const HIDDEN = new Set<string>()
@@ -21,9 +24,10 @@ export type GalleryExample = {
   title: string
   section: string
   summary: string
-  /** Page path relative to the examples site, e.g. `examples/vox.clip.html`. */
+  /** Page path relative to the examples site, e.g. `examples/vox.clip.html`.
+   * Empty for a notebook, which has no live page. */
   page: string
-  /** The page's HTML file in the repository. */
+  /** The page's HTML file, or the notebook, in the repository. */
   source: string
   files: GalleryFile[]
 }
@@ -219,7 +223,50 @@ export function collectGallery(
   return groupSingletons([
     ...examples,
     ...collectApps(repoRoot, nodes, imports),
+    ...collectNotebooks(repoRoot),
   ])
+}
+
+type NotebookCell = { cell_type: string; source: string | string[] }
+
+// One entry per notebook: the first cell gives the title and summary, and each
+// code cell is listed under the heading above it. The Colab setup is left out.
+function collectNotebooks(repoRoot: string): GalleryExample[] {
+  return globSync(`${NOTEBOOKS_DIR}/*.ipynb`, { cwd: repoRoot })
+    .sort()
+    .map((source) => {
+      const { cells } = JSON.parse(
+        readFileSync(path.join(repoRoot, source), 'utf8'),
+      ) as { cells: NotebookCell[] }
+      const stem = path.basename(source, '.ipynb')
+      const files: GalleryFile[] = []
+      let title = stem
+      let summary = ''
+      let heading = `${stem}.ipynb`
+      for (const [i, cell] of cells.entries()) {
+        const text = [cell.source].flat().join('')
+        if (cell.cell_type === 'markdown') {
+          const [first, ...rest] = text.split('\n\n')
+          const name = first.match(/^#+ (.*)/)?.[1]
+          if (i === 0) {
+            title = name ?? stem
+            summary = plainText(rest[0] ?? '')
+              .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+              .replace(/[`*]/g, '')
+          } else if (name) heading = name
+        } else if (!text.includes('google.colab'))
+          files.push({ name: heading, path: source, code: text })
+      }
+      return {
+        slug: `python-${stem.replace(/^\d+_/, '').replaceAll('_', '-')}`,
+        title,
+        section: NOTEBOOKS_SECTION,
+        summary,
+        page: '',
+        source,
+        files,
+      }
+    })
 }
 
 // A section with one example becomes part of a final 'Other' section.

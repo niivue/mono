@@ -1,3 +1,17 @@
+## 1.0.0-rc.376 (2026-12-30)
+
+### Features
+
+- **niivue:** let 3D gestures move the camera or the clip plane ([#1107](https://github.com/niivue/mono/pull/1107), [#1104](https://github.com/niivue/mono/issues/1104))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.374
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.375 (2026-12-30)
 
 ### Updated Dependencies

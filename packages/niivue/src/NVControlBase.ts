@@ -10425,7 +10425,10 @@ export default class NiiVue extends EventTarget {
     const { volumes, rest, meshes, errors, atStart, fill } = prepared
     // It would write its own camera over the document's.
     this._animation?.stop('superseded')
+    // closeDrawing turns this off, but the fill policy and `change` events need it.
+    const wasDrawEnabled = this.model.draw.isEnabled
     this.closeDrawing()
+    this.model.draw.isEnabled = wasDrawEnabled
     // A slide plane set since the load began wins over the document's.
     let slideGen = atStart.slideGen
     if (slideGen === this._slidePlaneGen || !this._slidePlane) {

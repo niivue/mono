@@ -282,10 +282,12 @@ still sees a removed tool in the list, and calling it fails.
 Many tools take addresses: every `load_` tool, `add_overlay` and
 `set_volume` (also or only in `labels`), `add_mesh_layer`, `add_colormap`,
 `update_volume_data`, `update_mesh_positions`, `edit_drawing`, `set_font`,
-and `set_options` for a thumbnail or matcap. Wrap or remove each one that
-matters. A wrapper sees only the address it is given, not redirects
-or the files a document links to, so protect private files on the server
-that holds them.
+and `set_options` for a thumbnail or matcap. A control bound to
+`thumbnailUrl` or `volumeMatcap` sets it without `set_options`, so with
+`host.controls` check `add_control` and `set_control` too. Wrap or remove
+each one that matters. A wrapper sees only the address it is given, not
+redirects or the files a document links to, so protect private files on the
+server that holds them.
 
 If the host has a data palette, call `host.data?.connect(handlers)` after
 `coreHandlers(host)`, or its entries still load through the core handlers.

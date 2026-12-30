@@ -12,15 +12,15 @@
  * tab connected. With several tabs and none chosen a call fails with the
  * list, since guessing which window a person is looking at is worse than
  * asking; a tab that just went away counts until it has had time to
- * reload. A tab that reloads comes back with the same id and is
+ * reload. A tab chosen or opened while a call waits for its own to reload is
+ * for later calls only. A tab that reloads comes back with the same id and is
  * picked up again where it was, and the next call is told that the scene
  * started over, with what it was showing before. A tab that was duplicated
  * arrives with the original's id while the original is still here; it is
  * given a spare id and told, and both are listed, since either may be the
  * one a person is looking at.
  *
- * Calls to one tab go one at a time, in the order they were made (one that
- * waits for a tab to reload takes its place once the wait ends). The
+ * Calls to one tab go one at a time, in the order they were made. The
  * page's handlers all change the one scene, and two loads or moves running
  * at once would race each other in it; an agent that fires several tools
  * together still gets each answered against the scene the one before left.
@@ -144,10 +144,10 @@ export class Bridge {
    * callers are failed, so a call queued behind one waits for the page.
    */
   private readonly running = new Map<number, Running>()
-  private readonly returning: Array<{
+  private readonly returning = new Set<{
     id: string
     resolve: (tab: Tab | null) => void
-  }> = []
+  }>()
   /** The last call queued to each tab, which the next one waits behind. */
   private readonly queues = new Map<string, Turn>()
   private chosen: string | null = null
@@ -442,10 +442,7 @@ export class Bridge {
       // A socket that cannot be written closes, and detach takes it from here.
     }
     // In the order the calls were made, which is the order they then queue in.
-    for (const entry of this.returning.filter((e) => e.id === id)) {
-      this.returning.splice(this.returning.indexOf(entry), 1)
-      entry.resolve(tab)
-    }
+    for (const entry of this.returning) if (entry.id === id) entry.resolve(tab)
   }
 
   /** An id near `base` that no tab holds, held, or was chosen. */
@@ -471,36 +468,37 @@ export class Bridge {
     )
   }
 
-  /** The tab a call goes to now, waiting briefly for one that is mid-reload. */
+  /**
+   * The tab an unnamed call goes to: the chosen one, or the only one there
+   * when the call was made, waiting briefly for a reload. A tab chosen or
+   * opened during the wait is for later calls: this one may hold an edit
+   * meant for the first.
+   */
   private async target(): Promise<Tab> {
-    if (this.chosen !== null) {
-      const id = this.chosen
-      const chosen = this.tabs.get(id) ?? (await this.awaitReturn(id))
-      // Null here means another call found it gone, which is no new choice.
-      if (this.chosen !== null && this.chosen !== id) return this.target()
-      if (chosen) return chosen
-      this.chosen = null
+    const { chosen } = this
+    const candidates =
+      chosen === null ? [...this.tabs.keys(), ...this.mayReturn()] : [chosen]
+    if (candidates.length === 1) {
+      // Waits just as `named` does, so calls of both kinds keep their order.
+      const [id] = candidates
+      const tab = this.tabs.get(id) ?? (await this.awaitReturn(id))
+      if (tab) return tab
+    }
+    if (chosen !== null) {
+      if (this.chosen === chosen) this.chosen = null
       throw new Error(
-        `The tab chosen with use_tab (${id}) is no longer connected. ${this.describeTabs()}`,
+        `The tab chosen with use_tab (${chosen}) is no longer connected. ${this.describeTabs()}`,
       )
     }
-    // A tab mid-reload is still one of several: without waiting for it, the
-    // call would go to whichever tab is left. Another may go during the wait.
-    const waited = new Set<object | undefined>()
-    while (this.tabs.size <= 1) {
-      const ids = this.mayReturn().filter(
-        (id) => !waited.has(this.lost.get(id)),
-      )
-      if (!ids.length) break
-      for (const id of ids) waited.add(this.lost.get(id))
-      await Promise.all(ids.map((id) => this.awaitReturn(id)))
-      if (this.chosen !== null) return this.target()
-    }
-    if (this.tabs.size === 1) return [...this.tabs.values()][0]
     if (this.tabs.size === 0) throw new Error(this.noApp)
-    throw new Error(
-      `${this.tabs.size} tabs are connected and none is chosen. ${this.describeTabs()}`,
-    )
+    // Waiting to learn which tab is left would let later calls overtake this one.
+    const why =
+      this.tabs.size > 1
+        ? `${this.tabs.size} tabs are connected and none is chosen.`
+        : candidates.length > 1
+          ? 'Another tab just went away and may be reloading, and none is chosen.'
+          : 'The tab this call was for is no longer connected.'
+    throw new Error(`${why} ${this.describeTabs()}`)
   }
 
   /** The tabs gone within the grace or, with none left, any still remembered. */
@@ -516,13 +514,10 @@ export class Bridge {
     if (!this.lost.has(id)) return Promise.resolve(null)
     return new Promise((resolve) => {
       const entry = { id, resolve }
-      this.returning.push(entry)
+      this.returning.add(entry)
       setTimeout(() => {
-        const at = this.returning.indexOf(entry)
-        if (at >= 0) {
-          this.returning.splice(at, 1)
-          resolve(null)
-        }
+        this.returning.delete(entry)
+        resolve(null)
       }, this.returnGraceMs)
     })
   }

@@ -369,17 +369,15 @@ describe('Bridge', () => {
     const two = tab(bridge, 't2', 'two', () => 'from two')
     await expect(bridge.call('load_volume')).rejects.toThrow(/none is chosen/)
     expect([one.sent.length, two.sent.length]).toEqual([1, 0])
-    // Both reload, and the first back must not take the call.
+    // One goes as the other comes back: neither may take the call.
     bridge.detach(one)
-    const during = bridge.call('load_volume')
+    const during = bridge.call('remove_volume')
     bridge.detach(two)
     const back = tab(bridge, 't1', 'one')
-    await tick()
-    const other = tab(bridge, 't2', 'two')
-    await expect(during).rejects.toThrow(/none is chosen/)
-    expect([...back.sent, ...other.sent]).toEqual([])
+    await expect(during).rejects.toThrow(/may be reloading/)
+    expect([two.sent.length, back.sent.length]).toEqual([0, 0])
     // Closed for good, it leaves the other the only one.
-    bridge.detach(other)
+    await Bun.sleep(60)
     expect((await bridge.call('where_am_i')).tab.id).toBe('t1')
   })
 
@@ -419,28 +417,19 @@ describe('Bridge', () => {
     )
   })
 
-  it('takes a tab chosen while a call waits for the one chosen before', async () => {
-    const bridge = new Bridge({ returnGraceMs: 20 })
-    const one = tab(bridge, 't1', 'one')
-    tab(bridge, 't2', 'two')
-    bridge.use('t1')
-    bridge.detach(one)
-    const during = bridge.call('where_am_i')
-    bridge.use('t2')
-    expect((await during).tab.id).toBe('t2')
-    expect((await bridge.call('where_am_i')).tab.id).toBe('t2')
-  })
-
-  it('fails every call waiting for a chosen tab that does not return', async () => {
-    const bridge = new Bridge({ returnGraceMs: 20 })
-    const one = tab(bridge, 't1', 'one')
-    const two = tab(bridge, 't2', 'two')
-    bridge.use('t1')
-    bridge.detach(one)
-    const calls = [bridge.call('sample_point'), bridge.call('set_camera')]
-    for (const { status } of await Promise.allSettled(calls))
-      expect(status).toBe('rejected')
-    expect(two.sent).toEqual([])
+  it('keeps a waiting call from a tab chosen or opened after it', async () => {
+    for (const choose of [true, false]) {
+      const bridge = new Bridge({ returnGraceMs: 20 })
+      const one = tab(bridge, 't1', 'one')
+      if (choose) bridge.use('t1')
+      bridge.detach(one)
+      const during = bridge.call('remove_volume')
+      const two = tab(bridge, 't2', 'two')
+      if (choose) bridge.use('t2')
+      await expect(during).rejects.toThrow('no longer connected')
+      expect(two.sent).toEqual([])
+      expect((await bridge.call('where_am_i')).tab.id).toBe('t2')
+    }
   })
 
   it('fails what is pending when its tab goes, and ignores a stale socket', async () => {
@@ -490,7 +479,7 @@ describe('Bridge', () => {
     await bridge.call('where_am_i')
     bridge.detach(first)
     const during = bridge.call('load_volume')
-    const next = bridge.call('set_volume')
+    const next = bridge.call('set_volume', {}, 't1')
     const back = tab(bridge, 't1', 'one', () => 'after')
     const answer = await during
     expect(answer.result).toBe('after')

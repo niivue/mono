@@ -349,7 +349,7 @@ Which tab answers a call:
 
 - **The call names a `tab`**: that one, if it is connected, else the call fails and lists the tabs. The choice made with `use_tab` is left as it was.
 - **A tab chosen with `use_tab`**: that one, across its reloads. Once it is gone the next call fails and says so, and the choice ends.
-- **One tab connected**: that one. If another went away in the last few seconds, the call waits for it first, since it may be reloading.
+- **One tab connected**: that one. If another went away in the last few seconds, it may be reloading, so the call fails and asks for a tab. If the only tab is itself reloading, the call waits for it; a tab chosen or opened meanwhile is for later calls only.
 - **Several connected and none chosen**: the call fails and lists the tabs. Nothing is sent.
 - **The tab reloads mid-call**: the call fails saying so. On the next call the bridge waits a few seconds for the same id to come back, then answers from it and puts a note at the top of the reply saying the tab reloaded and what its state was before and is now, so the agent knows the crosshair, plane and anything the app adds started over. The note is said once. A page that comes back on a new socket without reloading, after the server restarted or the socket dropped, says so in its hello and gets no note, since its scene is as it was.
 - **No tab connected**: the call fails with `NO_APP` plus the server's `noTabHint`, so the agent can tell the person what to open.

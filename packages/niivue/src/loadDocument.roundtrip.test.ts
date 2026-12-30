@@ -285,6 +285,7 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
   const dst = new NiiVue({ backend: 'webgl2' })
   await dst.loadVolumes([{ url: HIPPO }])
   await dst.loadSignals([{ url: SIGNAL }])
+  dst.drawIsEnabled = true
   dst.maxDrawUndoBitmaps = 3 // the loaded drawing's undo ring takes it
 
   const seen: string[] = []
@@ -315,12 +316,17 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
   dst.addEventListener('drawingChanged', (e) =>
     seen.push(`drawingChanged:${e.detail.action}`),
   )
-  dst.addEventListener('change', () => seen.push('change'))
+  const drawModes: unknown[] = []
+  dst.addEventListener('change', (e) => {
+    seen.push('change')
+    if (e.detail.property === 'drawIsEnabled') drawModes.push(e.detail.value)
+  })
   dst.addEventListener('documentLoaded', () => seen.push('documentLoaded'))
 
   await dst.loadDocument(documentFile(bytes, 'scene.nvd'))
   expect(dst.drawUndoBitmaps).toHaveLength(3)
   expect(dst.drawIsEnabled).toBe(false)
+  expect(drawModes).toEqual([false])
 
   const count = (t: string) => seen.filter((e) => e === t).length
   expect(count('volumeRemoved')).toBe(1) // the destination's hippo
@@ -352,6 +358,10 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
     dst.model.signals.length,
     !!dst.drawingVolume,
   ]).toEqual([1, 1, 1, true])
+
+  dst.drawIsEnabled = true
+  await dst.loadDocument(documentFile(bytes, 'scene.nvd'), { fill: 'current' })
+  expect(dst.drawIsEnabled).toBe(true)
 })
 
 test('removal events fire after the removal, with the item and its former index in the detail', async () => {

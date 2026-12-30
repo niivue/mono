@@ -1,7 +1,7 @@
 /**
- * @niivue/nv-mcp/server: the Bun side.
+ * @niivue/nv-mcp/server: the server side.
  *
- * `startServer` runs the whole thing; `Bridge`, `buildServer` and the tool
+ * `startServer` runs the whole thing, under Bun; `Bridge`, `buildServer` and the tool
  * helpers are exported for an app that wires its own HTTP, and for tests.
  */
 

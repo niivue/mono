@@ -519,11 +519,19 @@ describe('the server, end to end', () => {
   })
 
   it('re-binds a reloaded tab by id and reports the reset once', async () => {
+    // Named, as the tabs closed above may still be reloading.
     await openPage('t3', 'third tab')
-    await call('load_volume', { url: 'https://example.test/mni152.nii.gz' })
-    await call('go_to_region', { region: 'Precentral_L', plane: 'superior' })
-    await call('set_light', { on: true })
-    expect(json(await call('where_am_i'))).toMatchObject({
+    await call('load_volume', {
+      tab: 't3',
+      url: 'https://example.test/mni152.nii.gz',
+    })
+    await call('go_to_region', {
+      tab: 't3',
+      region: 'Precentral_L',
+      plane: 'superior',
+    })
+    await call('set_light', { tab: 't3', on: true })
+    expect(json(await call('where_am_i', { tab: 't3' }))).toMatchObject({
       crosshair: { mm: mm(-40, -6, 50) },
       light: true,
     })
@@ -532,7 +540,7 @@ describe('the server, end to end', () => {
     await closePage('t3')
     await openPage('t3', 'third tab')
 
-    const after = await call('where_am_i')
+    const after = await call('where_am_i', { tab: 't3' })
     expect(after.isError).toBeUndefined()
     expect(text(after)).toMatch(
       /^Note: the tab "third tab" reloaded at .* so its scene started over\. Changed: volume was mni152\.nii\.gz, now unset; crosshair was \[-40, -6, 50\] mm, now unset; plane was superior, now unset; light was true, now false\./,
@@ -545,13 +553,15 @@ describe('the server, end to end', () => {
         after: { volume: null },
       },
     })
-    expect(text(await call('where_am_i'))).not.toMatch(/^Note/)
+    expect(text(await call('where_am_i', { tab: 't3' }))).not.toMatch(/^Note/)
     await closePage('t3')
   }, 20000)
 
   it('gives a duplicated tab its own id and lists both', async () => {
     await openPage('t4', 'fourth tab')
-    expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't4' } })
+    expect(json(await call('where_am_i', { tab: 't4' }))).toMatchObject({
+      tab: { id: 't4' },
+    })
     // A duplicate: a fresh page whose copied sessionStorage says t4.
     const copy = fakePage({ url: server.appUrl, id: 't4', title: 'fourth tab' })
     await until('the copy to be welcomed', async () =>

@@ -12,8 +12,11 @@ import { getVoxelRGBA, getVoxelValue, shownFrame } from '@/volume/utils'
 type Point = [number, number, number]
 
 /** The name of a label in a table indexed from `lut.min`. */
-export const labelName = (lut: LUT | null | undefined, index: number) =>
-  lut?.labels?.[index - (lut.min ?? 0)]
+export function labelName(lut: LUT | null | undefined, index: number) {
+  const name = lut?.labels?.[index - (lut.min ?? 0)]
+  // makeLabelLut fills the gaps of a sparse table with '?'.
+  return name === '?' ? undefined : name
+}
 
 /** A streamed volume read from its coarse floor at `vox`, not a brick. */
 export function isApproximate(vol: NVImage, vox: ArrayLike<number>): boolean {

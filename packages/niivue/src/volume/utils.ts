@@ -2075,7 +2075,7 @@ export function labelCentroidsByName(
 }
 
 /**
- * Compute center-of-mass (in mm) for each label region in a volume.
+ * Compute center-of-mass (in mm) for each label region in a volume's shown frame.
  * For standard label volumes: each voxel with a valid label index contributes equally.
  * For PAQD volumes: each voxel contributes to up to two regions, weighted by probability.
  * Sums RAS voxel coordinates per label index and maps each mean through matRAS
@@ -2101,7 +2101,8 @@ export function computeVolumeLabelCentroids(
   const vx = volume.dimsRAS[1],
     vy = volume.dimsRAS[2],
     vz = volume.dimsRAS[3]
-  const base = start[0] + start[1] + start[2]
+  const frameStart = (volume.frame4D ?? 0) * vx * vy * vz
+  const base = frameStart + start[0] + start[1] + start[2]
   const acc = new Float64Array(nLabel * 4)
 
   if (isPaqd(volume.hdr)) {

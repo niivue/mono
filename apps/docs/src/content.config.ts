@@ -80,6 +80,7 @@ const gallery = defineCollection({
     },
   },
   schema: z.object({
+    tab: z.enum(['gallery', 'notebooks']),
     slug: z.string(),
     title: z.string(),
     section: z.string(),

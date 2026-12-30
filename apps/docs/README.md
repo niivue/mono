@@ -18,9 +18,9 @@ bunx nx build docs-site   # static build in apps/docs/dist
   (`bun run graph:build`) and turns each card in `packages/niivue/examples/index.html` and
   `.github/pages/index.html` into a gallery entry, so adding a card there adds
   it to the gallery. Each notebook in `packages/ipyniivue/examples` is an entry
-  too. The code shown for an example is its inline script plus the
+  too, under the Notebooks tab. The code shown for an example is its inline script plus the
   local modules the graph links it to. `src/content.config.ts` loads it as the
-  `gallery` collection, and `src/pages/gallery/` renders it.
+  `gallery` collection, and `src/pages/[tab]/` renders both tabs.
 - `src/lib/markdown.ts`: each guide as Markdown at `<page>/index.md` (with
   `<Demo>` written out as its code), joined into `/llms-full.txt` and indexed
   by `/llms.txt` in the order of `src/sidebar.ts`, following

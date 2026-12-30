@@ -89,6 +89,10 @@ Complete mapping from old property names/locations to new API.
 | `yoke3Dto2DZoom` | `interaction.isYoked3DTo2DZoom` | `nv1.isYoked3DTo2DZoom` |
 | `viewModeHotKey` | `interaction.isViewModeHotKeyEnabled` | `nv1.isViewModeHotKeyEnabled`; boolean, key fixed to V, off by default |
 
+On the 3D render, the wheel and a right drag no longer move a visible clip
+plane, and wheel up now enlarges. Set `nv1.renderDragMode = 'clipPlane'` to move
+the plane by drag, wheel or pinch.
+
 ## Per-Volume Properties (NVImage)
 
 | Old | New | Notes |

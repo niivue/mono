@@ -56,7 +56,9 @@ const STRIP = [
   'mesh-atlas',
 ]
 
-const cards = (await getCollection('gallery')).map((e) => e.data)
+const cards = (await getCollection('gallery'))
+  .map((e) => e.data)
+  .filter((c) => c.tab === 'gallery')
 const bySlug = new Map(cards.map((c) => [c.slug, c]))
 const strip = STRIP.flatMap((s) => {
   const card = bySlug.get(s)

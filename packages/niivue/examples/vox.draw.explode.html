@@ -55,8 +55,8 @@
       <label for="overwriteCheck" title="Overwrite existing labels when drawing. Off = only paint empty voxels (the eraser always works).">Overwrite</label>
       <input type="checkbox" id="overwriteCheck" checked title="Overwrite existing labels when drawing. Off = only paint empty voxels (the eraser always works)." />
       &nbsp;
-      <label for="clipCheck" title="Show a clip-plane cutaway from its own control, so right-drag stays free to draw. Alt+right-drag rotates the clip plane.">Clip</label>
-      <input type="checkbox" id="clipCheck" title="Show a clip-plane cutaway from its own control, so right-drag stays free to draw. Alt+right-drag rotates the clip plane." />
+      <label for="clipCheck" title="Show a clip-plane cutaway from its own control, so right-drag stays free to draw.">Clip</label>
+      <input type="checkbox" id="clipCheck" title="Show a clip-plane cutaway from its own control, so right-drag stays free to draw." />
       &nbsp;
       <button type="button" id="undoBtn" title="Undo the last stroke (or the last vector shape in Vector mode).">Undo</button>
       <button type="button" id="saveBtn" title="Save the drawing as a NIfTI file.">Save</button>
@@ -75,7 +75,7 @@
       &nbsp;|&nbsp;
       <b>3D exploded blocks:</b> right-drag (Pen/Eraser/Vector) or right-click (Fill floods the blob, Wand grows the region) directly on a block. <b>Explode</b> must be on.
       &nbsp;|&nbsp;
-      <b>SVG</b> exports vector annotations. <b>Clip</b> shows a cutaway from its own control (right-drag keeps drawing); <b>Alt+right-drag</b> rotates the clip plane.
+      <b>SVG</b> exports vector annotations. <b>Clip</b> shows a cutaway from its own control (right-drag keeps drawing), and a left drag turns it; <b>Alt+right-drag</b> rotates the view.
     </div>
     <main id="canvas-container">
       <canvas id="gl1"></canvas>

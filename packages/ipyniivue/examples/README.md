@@ -1,6 +1,6 @@
 # ipyniivue examples
 
-See them with pictures in the [gallery](https://niivue.com/docs/gallery/#python).
+See them with pictures in the [notebook gallery](https://niivue.com/docs/notebooks/).
 
 `01_hello_volume.ipynb` is the small smoke notebook used by the Nx
 `smoke` target.

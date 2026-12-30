@@ -69,6 +69,8 @@ function bindClipPresets(nv, selectEl, presets = CLIP_PLANE_PRESETS) {
   selectEl.onchange = () => {
     const index = parseInt(selectEl.value, 10)
     nv.setClipPlanes(presets[index] ?? presets[0])
+    // While a plane shows, gestures on the render move it.
+    nv.renderDragMode = index ? 'clipPlane' : 'match'
   }
 }
 

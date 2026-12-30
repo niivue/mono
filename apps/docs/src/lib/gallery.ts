@@ -11,7 +11,6 @@ import path from 'node:path'
 export const EXAMPLES_DIR = 'packages/niivue/examples'
 export const PAGES_INDEX = '.github/pages/index.html'
 export const NOTEBOOKS_DIR = 'packages/ipyniivue/examples'
-export const NOTEBOOKS_SECTION = 'Python notebooks'
 
 // Pages left out of the gallery.
 const HIDDEN = new Set<string>()
@@ -20,6 +19,8 @@ const HIDDEN = new Set<string>()
 type GalleryFile = { name: string; path: string; code: string }
 
 export type GalleryExample = {
+  /** The header tab, and URL folder, that lists it. */
+  tab: 'gallery' | 'notebooks'
   slug: string
   title: string
   section: string
@@ -209,6 +210,7 @@ export function collectGallery(
       })
     }
     examples.push({
+      tab: 'gallery',
       slug: slugify(
         [file, query?.replace(/^[^=]*=/, '')].filter(Boolean).join('-'),
       ),
@@ -231,7 +233,7 @@ type NotebookCell = { cell_type: string; source: string | string[] }
 
 // One entry per notebook: the first cell gives the title and summary, and each
 // code cell is listed under the heading above it. The Colab setup is left out.
-function collectNotebooks(repoRoot: string): GalleryExample[] {
+export function collectNotebooks(repoRoot: string): GalleryExample[] {
   return globSync(`${NOTEBOOKS_DIR}/*.ipynb`, { cwd: repoRoot })
     .sort()
     .map((source) => {
@@ -258,9 +260,10 @@ function collectNotebooks(repoRoot: string): GalleryExample[] {
           files.push({ name: heading, path: source, code: text })
       }
       return {
+        tab: 'notebooks',
         slug: `python-${stem.replace(/^\d+_/, '').replaceAll('_', '-')}`,
         title,
-        section: NOTEBOOKS_SECTION,
+        section: 'Python notebooks',
         summary,
         page: '',
         source,
@@ -362,6 +365,7 @@ function collectApps(
         }))
       const title = plainText(li[2])
       apps.push({
+        tab: 'gallery',
         slug: slugify(page),
         title,
         section,

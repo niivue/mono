@@ -1,6 +1,6 @@
 ---
 // Starlight's page title, followed on guides by "Copy page" and a link to the
-// Markdown version, for pasting a page into an agent. On the gallery the
+// Markdown version, for pasting a page into an agent. On the gallery and notebooks the
 // title shares its row with the example search (read by nv-gallery).
 import Default from '@astrojs/starlight/components/PageTitle.astro'
 import { findGuide, guideMarkdown, markdownPath } from '../lib/markdown'
@@ -9,7 +9,7 @@ import { docsUrl, withBase } from '../site'
 const { id } = Astro.locals.starlightRoute
 const entry = await findGuide(id)
 const markdown = entry && guideMarkdown(entry, docsUrl(Astro.url))
-const isGallery = id === 'gallery'
+const isGallery = id === 'gallery' || id === 'notebooks'
 ---
 
 {

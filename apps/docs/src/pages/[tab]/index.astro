@@ -1,26 +1,47 @@
 ---
 import { getCollection } from 'astro:content'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
-import { NOTEBOOKS_SECTION } from '../../lib/gallery'
 import { withBase } from '../../site'
 
+export function getStaticPaths() {
+  return [
+    {
+      params: { tab: 'gallery' },
+      props: {
+        title: 'Gallery',
+        description: 'NiiVue examples with their code',
+      },
+    },
+    {
+      params: { tab: 'notebooks' },
+      props: {
+        title: 'Notebooks',
+        description: 'Python notebooks that use ipyniivue, with their code',
+      },
+    },
+  ]
+}
+
+const { tab } = Astro.params
+const { title, description } = Astro.props
 const cards = (await getCollection('gallery'))
   .map((e) => e.data)
+  .filter((c) => c.tab === tab)
   .sort((a, b) => a.order - b.order)
 const sections = Map.groupBy(cards, (c) => c.section)
 ---
 
 <StarlightPage
   frontmatter={{
-    title: 'Gallery',
-    description: 'NiiVue examples with their code',
+    title,
+    description,
     template: 'splash',
   }}
 >
   <nv-gallery class="not-content">
     <div class="toolbar">
       <div class="filters">
-      <fieldset class="chips">
+      <fieldset class="chips" hidden={sections.size === 1}>
         <legend class="sr-only">Section</legend>
         {
           ['All', ...sections.keys()].map((name, i) => (
@@ -39,7 +60,7 @@ const sections = Map.groupBy(cards, (c) => c.section)
     </div>
     {
       [...sections].map(([section, list]) => (
-        <section data-section={section} id={section === NOTEBOOKS_SECTION ? 'python' : undefined}>
+        <section data-section={section}>
           <h2>
             {section} <span class="group-count">{list.length}</span>
           </h2>
@@ -47,7 +68,7 @@ const sections = Map.groupBy(cards, (c) => c.section)
             {list.map((card) => (
               <a
                 class="card"
-                href={withBase(`gallery/${card.slug}/`)}
+                href={withBase(`${tab}/${card.slug}/`)}
                 data-text={`${card.title} ${card.summary} ${card.section}`.toLowerCase()}
               >
                 <span class="thumb">
@@ -96,6 +117,10 @@ const sections = Map.groupBy(cards, (c) => c.section)
     padding: 0;
     border: 0;
     min-width: 0;
+  }
+
+  .chips[hidden] {
+    display: none;
   }
 
   .chips button {

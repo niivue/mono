@@ -765,8 +765,8 @@ async function main(): Promise<void> {
   els.clipOverlay.addEventListener('change', () => {
     if (nv) nv.clipPlaneOverlay = els.clipOverlay.checked
   })
-  // 3D zoom (scene scale). Lets you zoom into the clipped interior (right-drag a
-  // 3D-render tile to set the clip plane) without re-streaming.
+  // 3D zoom (scene scale). Lets you zoom into the clipped interior without
+  // re-streaming.
   els.zoom.addEventListener('input', () => {
     if (!nv) return
     nv.scaleMultiplier = Number(els.zoom.value)

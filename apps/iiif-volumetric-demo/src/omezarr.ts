@@ -2063,9 +2063,8 @@ function markCustomSubvolume(label: string): void {
   els.subvolume.value = 'custom'
 }
 
-// Drive niivue's 3D zoom from the slider. Independent of mouse interactions,
-// so the user can keep zooming even while a right-click clip-plane drag is
-// in progress. The setter triggers drawScene; we also kick auto-LOD so the
+// Drive niivue's 3D zoom from the slider. Independent of mouse
+// interactions. The setter triggers drawScene; we also kick auto-LOD so the
 // pyramid level catches up.
 // 2D pan (mm) that centres the multiplanar view on the crosshair. niivue zooms
 // around volumeCentre - pan, so pan = volumeCentre - crosshair =
@@ -2177,8 +2176,7 @@ function applyZoomFromSlider(): void {
 
 // Drive niivue's 3D pan from the panX/panY sliders. nv.renderPan is a
 // clip-space translation applied after projection, so the values are in NDC
-// units ([-1, 1] spans the full viewport). Independent of mouse interactions
-// — works even while a right-click clip-plane drag is in progress.
+// units ([-1, 1] spans the full viewport). Independent of mouse interactions.
 function applyPanFromSliders(): void {
   if (!nv) return
   const x = Number(els.panX.value)

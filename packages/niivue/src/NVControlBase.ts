@@ -3037,8 +3037,9 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
-   * Left drag on a 3D render tile: 'match' (default) follows `primaryDragMode`;
-   * 'rotate', 'pan' or 'zoom' fix it.
+   * What gestures on a 3D render tile move: the camera ('match', the default,
+   * 'rotate', 'pan' or 'zoom') or the active clip plane ('clipPlane'). See
+   * RenderDragMode.
    */
   get renderDragMode(): RenderDragMode {
     return this.model.interaction.renderDragMode

@@ -69,8 +69,7 @@ const nv1 = new NiiVue({
   volumeIsChannelStack: true,
   volumeOverlayColorBlend: OVERLAY_COLOR_BLEND.MAX,
   // Right drag pans and the wheel zooms the slices; yoked, a zoom on any tile
-  // zooms them all (on the 3D render the wheel moves an active clip plane
-  // instead, so zoom a clipped render from a slice).
+  // zooms them all.
   secondaryDragMode: DRAG_MODE.pan,
   isYoked3DTo2DZoom: true,
 })
@@ -195,6 +194,7 @@ const clipPresets = {
 }
 clipSelect.onchange = () => {
   nv1.setClipPlanes(clipPresets[clipSelect.value])
+  nv1.renderDragMode = clipSelect.value === 'none' ? 'match' : 'clipPlane'
 }
 cutawayCheck.onchange = () => {
   nv1.isClipPlaneCutaway = cutawayCheck.checked

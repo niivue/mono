@@ -21,9 +21,11 @@ const demo: Demo = async (canvas, { ui, asset }) => {
   await nv.attachToCanvas(canvas)
   await nv.loadVolumes([{ url: asset('volumes/mni152.nii.gz') }])
   nv.setClipPlanes(presets.Two)
+  nv.renderDragMode = 'clipPlane'
 
   ui.select('Planes', Object.keys(presets), 'Two', (name) => {
     nv.setClipPlanes(presets[name])
+    nv.renderDragMode = name === 'None' ? 'match' : 'clipPlane'
   })
   ui.checkbox('Cutaway', false, (on) => {
     nv.isClipPlaneCutaway = on

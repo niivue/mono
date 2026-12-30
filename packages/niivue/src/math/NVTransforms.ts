@@ -320,11 +320,15 @@ export function clampZoom2D(zoom: number, zoomBefore: number): number {
 export const CLIP_DEPTH_STEP = 0.025
 /**
  * The shader stops clipping at `|depth| >= 1` (`clipSampleRange` in
- * wgpu/volumeShaderLib.ts, mirrored in gl/renderShader.ts), which the wheel
- * handler also reads as "this plane is off, zoom instead". Stop just inside it
- * so a sweep cannot silently turn into a zoom.
+ * wgpu/volumeShaderLib.ts, mirrored in gl/renderShader.ts), which the gestures
+ * also read as "this plane is off". Stop just inside it, or a sweep could not
+ * bring the plane back.
  */
 const CLIP_DEPTH_LIMIT = 0.99
+
+export function clampClipDepth(depth: number): number {
+  return Math.max(-CLIP_DEPTH_LIMIT, Math.min(CLIP_DEPTH_LIMIT, depth))
+}
 
 /**
  * One wheel notch of clip-plane depth, clamped to the range where the plane is
@@ -341,8 +345,7 @@ const CLIP_DEPTH_LIMIT = 0.99
 export function stepClipDepth(depth: number, direction: number): number {
   const dir = Math.sign(direction)
   if (dir === 0) return depth
-  const next = depth + CLIP_DEPTH_STEP * dir
-  return Math.max(-CLIP_DEPTH_LIMIT, Math.min(CLIP_DEPTH_LIMIT, next))
+  return clampClipDepth(depth + CLIP_DEPTH_STEP * dir)
 }
 
 /**

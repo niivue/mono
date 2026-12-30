@@ -1,13 +1,14 @@
 ---
 // Starlight's site title, followed by the top-level sections. On narrow
 // screens, pages with a sidebar show them in its menu; pages without one
-// (home, gallery) have no menu, so the links stay in the header.
+// (home, gallery, notebooks) have no menu, so the links stay in the header.
 import Default from '@astrojs/starlight/components/SiteTitle.astro'
 import { withBase } from '../site'
 
 const links = [
   { label: 'Docs', href: withBase('guide/') },
   { label: 'Gallery', href: withBase('gallery/') },
+  { label: 'Notebooks', href: withBase('notebooks/') },
 ]
 const path = Astro.url.pathname
 const current = (href: string) =>

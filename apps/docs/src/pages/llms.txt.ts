@@ -28,7 +28,9 @@ const NOTES = `This documentation covers the rewritten NiiVue, published on npm 
 export const GET: APIRoute = async ({ url }) => {
   const site = docsUrl(url)
   const link = (path: string) => new URL(path, site).href
-  const examples = (await getCollection('gallery')).length
+  const entries = await getCollection('gallery')
+  const count = (tab: string) =>
+    entries.filter((e) => e.data.tab === tab).length
 
   const guides = await Promise.all(
     sidebar.map(async ({ label, items }) => {
@@ -60,7 +62,8 @@ export const GET: APIRoute = async ({ url }) => {
     `## Packages\n\nBindings for other frameworks and languages, and extensions for jobs the core package leaves out.\n\n${packageLines.join('\n')}`,
     `## Examples
 
-- [Gallery](${link('gallery/')}): ${examples} example pages, each running live beside its source code
+- [Gallery](${link('gallery/')}): ${count('gallery')} example pages, each running live beside its source code
+- [Notebooks](${link('notebooks/')}): ${count('notebooks')} Python notebooks for ipyniivue, each with a picture and its code
 - [Example source](${repoUrl}/tree/main/packages/niivue/examples): the HTML and JavaScript of every example page`,
     `## Source files
 

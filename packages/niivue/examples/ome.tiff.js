@@ -158,6 +158,7 @@ secondaryDrag.onchange = () => {
 }
 clipCheck.onchange = () => {
   nv1.setClipPlane(clipCheck.checked ? [0.1, 270, 0] : [2, 0, 0])
+  nv1.renderDragMode = clipCheck.checked ? 'clipPlane' : 'match'
 }
 nearestCheck.onchange = () => {
   nv1.volumeIsNearestInterpolation = nearestCheck.checked

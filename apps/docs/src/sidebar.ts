@@ -38,6 +38,7 @@ const resourcesGroup = {
   label: 'Resources',
   items: [
     { label: 'Gallery', link: '/gallery/' },
+    { label: 'Notebooks', link: '/notebooks/' },
     'reference/migrating',
     'projects',
     'guide/develop',

@@ -1,3 +1,23 @@
+## 1.0.0-rc.373 (2026-12-30)
+
+### Features
+
+- ⚠️  **ipyniivue:** version 3.0.0rc2 with a Python gallery ([#1105](https://github.com/niivue/mono/pull/1105))
+
+### Breaking Changes
+
+- **ipyniivue:** version 3.0.0rc2 with a Python gallery  ([#1105](https://github.com/niivue/mono/pull/1105))
+  the ipyniivue 2.x Python API is replaced; the package docs
+  have a table for moving from version 2.
+
+### Updated Dependencies
+
+- Updated uikit to 1.0.0-rc.268
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.372 (2026-12-30)
 
 ### Features

@@ -39,6 +39,7 @@ import {
   resetDragState,
 } from '@/control/interactions'
 import { buildLocationMessage } from '@/control/locationTracking'
+import { sampleMeshes, sampleVolumes } from '@/control/sampling'
 import type {
   ReinitializeOptions,
   ViewLifecycle,
@@ -171,7 +172,9 @@ import type {
   MeshLayerFromUrlOptions,
   MeshUpdate,
   NiiVueLocationSlide,
+  NiiVueMeshSample,
   NiiVueOptions,
+  NiiVueVolumeSample,
   NVBounds,
   NVConnectomeOptions,
   NVFontData,
@@ -6921,6 +6924,25 @@ export default class NiiVue extends EventTarget {
   getCrosshairPos(): [number, number, number] {
     const pos = this.model.scene2mm(this.model.scene.crosshairPos)
     return [pos[0], pos[1], pos[2]]
+  }
+
+  /**
+   * Every volume's value at a point in world mm (default: the crosshair), the
+   * base first. Reads only what is in memory; moves nothing and fires no event.
+   * @example nv1.sampleVolumes([-22, -18, -16])[0].value
+   */
+  sampleVolumes(mm = this.getCrosshairPos()): NiiVueVolumeSample[] {
+    return sampleVolumes(this.volumes, mm)
+  }
+
+  /**
+   * The vertex nearest a point in world mm (default: the crosshair) on each
+   * triangulated mesh, with its layers' values. Check `distanceMM`: a far
+   * surface still has a nearest vertex, and on a folded cortex it can lie
+   * across a sulcus. Scans every vertex, so not for pointer handlers.
+   */
+  sampleMeshes(mm = this.getCrosshairPos()): NiiVueMeshSample[] {
+    return sampleMeshes(this.meshes, mm)
   }
 
   /**

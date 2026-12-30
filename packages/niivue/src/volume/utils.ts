@@ -1700,7 +1700,7 @@ export function extractVoxelFid(
 }
 
 /**
- * Read 4 raw RGBA bytes at a RAS voxel position (no slope/intercept).
+ * Read 4 raw RGBA bytes at a RAS voxel position of the shown frame (no slope/intercept).
  * Used for PAQD volumes where bytes encode region indices and probabilities.
  */
 export function getVoxelRGBA(
@@ -1735,7 +1735,7 @@ export function getVoxelRGBA(
     volume.img.byteOffset,
     volume.img.byteLength,
   )
-  const byteOffset = nativeIndex * 4
+  const byteOffset = (nativeIndex + (volume.frame4D ?? 0) * volume.nVox3D) * 4
   if (byteOffset < 0 || byteOffset + 3 >= raw.byteLength) return [0, 0, 0, 0]
   return [
     raw[byteOffset],

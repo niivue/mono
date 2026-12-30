@@ -6,7 +6,8 @@ sidebar:
 ---
 
 Every agent connects to the same address: `http://127.0.0.1:4242/mcp`,
-unless you started the server somewhere else. There is no login or token.
+unless you started the server somewhere else. There is no login or token:
+any program on the machine can use it, so run it where you are the only user.
 The steps are always the same:
 
 1. Start the server and the page. For the demo in this repository,
@@ -22,8 +23,8 @@ the agent labels the tools, such as `mcp__niivue__go_to_region` in Claude
 Code.
 
 `http://127.0.0.1:4242/` is a plain status page listing the connected
-tabs, with `*` on the one that answers. When something does not work,
-look there first.
+tabs, with `*` on the one a call goes to when it names no tab. When
+something does not work, look there first.
 
 ## Claude Code
 
@@ -260,5 +261,7 @@ needs the `/agent` proxy. See
 **A new tool or argument is missing.** In this repository, the demo uses
 the built package. Restart `bunx nx dev demo-mcp`, which builds it first.
 
-**The wrong tab answers.** Ask the agent to list the tabs and use the one
-you want, or to name the tab on each call.
+**"2 tabs are connected and none is chosen."** With several pages open the
+agent has to say which one it means. Ask it to list the tabs and use the
+one you want, or to name the tab on each call. Every answer says which tab
+gave it.

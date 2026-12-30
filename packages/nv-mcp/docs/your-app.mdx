@@ -249,3 +249,67 @@ startServer({
   allowedHosts: ['niivue.local:4242'],
 })
 ```
+
+These checks are not a login. Any program that can reach the port can
+drive your page, including those of other people on a shared machine, so
+keep the server on your own machine or put your own authentication in
+front of it.
+
+## Limiting what an agent can reach
+
+The server never reads files. Your page does the loading, so an address an
+agent gives is fetched with the page's access, including your intranet or
+files your web server offers. To leave a tool out, leave its handler out;
+to check an address first, wrap the handler:
+
+```ts
+const { save, load_document, ...allowed } = coreHandlers(host)
+
+const handlers: Handlers = {
+  ...allowed,
+  load_volume: (params) => {
+    if (!String(params.url).startsWith('https://data.example.org/')) {
+      throw new Error('Only volumes from data.example.org can be loaded.')
+    }
+    return allowed.load_volume(params)
+  },
+}
+```
+
+This removes `save` and `load_document` and limits `load_volume`. The agent
+still sees a removed tool in the list, and calling it fails.
+
+Many tools take addresses: every `load_` tool, `add_overlay` and
+`set_volume` (also or only in `labels`), `add_mesh_layer`, `add_colormap`,
+`update_volume_data`, `update_mesh_positions`, `edit_drawing`, `set_font`,
+and `set_options` for a thumbnail or matcap. Wrap or remove each one that
+matters. A wrapper sees only the address it is given, not redirects
+or the files a document links to, so protect private files on the server
+that holds them.
+
+If the host has a data palette, call `host.data?.connect(handlers)` after
+`coreHandlers(host)`, or its entries still load through the core handlers.
+
+## Running the server on Node
+
+`startServer` needs Bun. The parts under it do not, so an app with its own
+Node server can use them directly:
+
+```ts
+import { Bridge, buildServer } from '@niivue/nv-mcp/server'
+
+const bridge = new Bridge()
+
+// For each WebSocket a page opens, for example with the ws package:
+sockets.on('connection', (socket) => {
+  bridge.attach(socket)
+  socket.on('message', (data) => bridge.receive(socket, String(data)))
+  socket.on('close', () => bridge.detach(socket))
+})
+
+// For each agent, over any transport of the MCP SDK:
+await buildServer({ bridge }).connect(transport)
+```
+
+Check the `Origin` of each socket and the `Host` of each request yourself:
+`startServer` does this for you, and `Bridge` does not.

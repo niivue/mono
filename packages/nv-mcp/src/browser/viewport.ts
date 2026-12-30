@@ -172,6 +172,24 @@ export function viewportHandlers(host: NiiVueHost): Handlers {
       return out
     },
 
+    sample_point(params: Params) {
+      host.beforeAnswer?.()
+      const given = pointIfGiven(params, 'mm')
+      const vox = pointIfGiven(params, 'vox')
+      if (given && vox)
+        throw new Error('sample_point takes mm or vox, not both.')
+      if (!view.sampleVolumes || !view.sampleMeshes)
+        throw new Error("This page's NiiVue cannot sample a point.")
+      const at = vox ? view.vox2mm?.(vox) : (given ?? view.getCrosshairPos())
+      if (!at) throw new Error('vox needs a base volume; give mm instead.')
+      const mm: [number, number, number] = [at[0], at[1], at[2]]
+      const volumes = view.sampleVolumes(mm)
+      const meshes = view.sampleMeshes(mm)
+      if (!volumes.length && !meshes.length)
+        throw new Error('No volume or triangulated mesh is loaded.')
+      return { mm, volumes, meshes }
+    },
+
     set_slide(params: Params) {
       host.beforeAnswer?.()
       // Channel arguments are checked first.

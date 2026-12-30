@@ -19,7 +19,7 @@ describe('the status page', () => {
   it('answers this server by its own address', async () => {
     const [code, text] = await status(`127.0.0.1:${running.port}`)
     expect(code).toBe(200)
-    expect(text).toContain('tabs (* answers)')
+    expect(text).toContain('tabs (* answers')
   })
 
   it('refuses a Host that is not this server, as a rebound name sends', async () => {

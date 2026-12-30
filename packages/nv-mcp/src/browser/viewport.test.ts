@@ -502,6 +502,50 @@ describe('set_slide', () => {
   })
 })
 
+describe('sample_point', () => {
+  it('samples one point by mm, voxel or crosshair', () => {
+    const view = baseView({
+      sampleVolumes: () => [{ index: 0, value: 0 }],
+      sampleMeshes: () => [],
+      vox2mm: (vox) => [vox[0] - 10, vox[1] - 10, vox[2] - 10],
+      getCrosshairPos: () => [7, 8, 9],
+    })
+    const { sample_point } = viewportHandlers(hostOf(view))
+    const byMm = sample_point({ mm: [1, 2, 3] })
+    expect(byMm).toEqual({
+      mm: [1, 2, 3],
+      volumes: [{ index: 0, value: 0 }],
+      meshes: [],
+    })
+    expect(sample_point({ vox: [11, 12, 13] })).toEqual(byMm)
+    expect(sample_point({})).toMatchObject({ mm: [7, 8, 9] })
+    expect(() => sample_point({ mm: [0, 0, 0], vox: [0, 0, 0] })).toThrow(
+      'not both',
+    )
+  })
+
+  it('needs a base volume for a voxel only', () => {
+    const { sample_point } = viewportHandlers(
+      hostOf(
+        baseView({
+          sampleVolumes: () => [],
+          sampleMeshes: () => [{ index: 0, vertex: 4 }],
+          vox2mm: () => null,
+        }),
+      ),
+    )
+    expect(sample_point({ mm: [0, 0, 0] })).toMatchObject({
+      volumes: [],
+      meshes: [{ vertex: 4 }],
+    })
+    expect(() => sample_point({ vox: [0, 0, 0] })).toThrow('base volume')
+    const empty = viewportHandlers(
+      hostOf(baseView({ sampleVolumes: () => [], sampleMeshes: () => [] })),
+    )
+    expect(() => empty.sample_point({})).toThrow('is loaded')
+  })
+})
+
 describe('sample_slide', () => {
   it("reads a real NVSlide's cached and fetched samples, and where_am_i reads the crosshair", async () => {
     const g = globalThis as Record<string, unknown>

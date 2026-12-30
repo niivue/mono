@@ -78,6 +78,7 @@ const CORE_TOOLS = [
   'load_data',
   'set_viewport',
   'map_point',
+  'sample_point',
   'pick_point',
   'set_slide',
   'sample_slide',
@@ -409,16 +410,24 @@ describe('the server, end to end', () => {
     expect(json(shot)).not.toHaveProperty('data')
 
     expect(text(await call('set_light', { on: true }))).toMatch(/^Light on\./)
-    expect(json(await call('set_light', { on: true }))).toEqual({ light: true })
+    expect(json(await call('set_light', { on: true }))).toEqual({
+      light: true,
+      tab: { id: 't1', title: 'first tab' },
+    })
     expect(json(await call('where_am_i'))).toMatchObject({ light: true })
   }, 20000)
 
   it('asks which tab when two are open, then drives the chosen one', async () => {
     await openPage('t2', 'second tab')
-    // The first tab answered last, so it keeps answering.
-    expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't1' } })
+    // That the first tab answered before does not make it the one meant.
+    const unnamed = await call('set_light', { on: false })
+    expect(unnamed.isError).toBe(true)
+    expect(text(unnamed)).toMatch(/2 tabs are connected and none is chosen/)
+    expect(json(await call('where_am_i', { tab: 't1' }))).toMatchObject({
+      light: true,
+    })
     expect(await tabs()).toMatchObject([
-      { id: 't1', bound: true },
+      { id: 't1', bound: false },
       { id: 't2', bound: false },
     ])
 
@@ -540,7 +549,7 @@ describe('the server, end to end', () => {
     await closePage('t3')
   }, 20000)
 
-  it('gives a duplicated tab its own id and keeps the original answering', async () => {
+  it('gives a duplicated tab its own id and lists both', async () => {
     await openPage('t4', 'fourth tab')
     expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't4' } })
     // A duplicate: a fresh page whose copied sessionStorage says t4.
@@ -550,10 +559,9 @@ describe('the server, end to end', () => {
     )
     expect(copy.client.id).toBe('t4-2')
     expect(await tabs()).toMatchObject([
-      { id: 't4', title: 'fourth tab', bound: true },
+      { id: 't4', title: 'fourth tab', bound: false },
       { id: 't4-2', title: 'fourth tab', bound: false },
     ])
-    expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't4' } })
     await call('use_tab', { id: 't4-2' })
     const answer = await call('where_am_i')
     expect(text(answer)).not.toMatch(/^Note/)

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { vec3 } from 'gl-matrix'
 import type { NVImage } from '@/NVTypes'
 import { buildLocationMessage, type LocationContext } from './locationTracking'
+import { sampleVolumes } from './sampling'
 
 describe('buildLocationMessage', () => {
   test('a crosshair off the volume reads no drawing label from a wrapped index', () => {
@@ -43,11 +44,13 @@ describe('buildLocationMessage', () => {
 })
 
 test('a PAQD readout names labels from the table minimum', () => {
-  // One voxel: labels 2 (80%) and 1 (20%); the table starts at label 1.
+  // One voxel, the second frame shown: labels 2 (80%) and 1 (20%); the table starts at label 1.
   const volume = {
     name: 'paqd',
     hdr: { intent_code: 1002, datatypeCode: 2304 },
-    img: new Uint8Array([2, 1, 204, 51]),
+    img: new Uint8Array([1, 0, 255, 0, 2, 1, 204, 51]),
+    nVox3D: 1,
+    frame4D: 1,
     dimsRAS: [3, 1, 1, 1],
     img2RASstep: [1, 1, 1],
     img2RASstart: [0, 0, 0],
@@ -82,5 +85,6 @@ test('a PAQD readout names labels from the table minimum', () => {
     0,
   )
   expect(msg?.string).toContain('two (80%) one (20%)')
+  expect(sampleVolumes([volume], [0, 0, 0])[0].label).toBe('two')
   expect(msg?.unit).toBe('mm')
 })

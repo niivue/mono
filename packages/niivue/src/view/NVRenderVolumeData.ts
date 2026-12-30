@@ -58,8 +58,15 @@ function preparePaqdAtlas(
     vol.img.byteOffset,
     vol.img.byteLength,
   )
+  const frameBytes = 4 * vol.nVox3D
+  const frameStart = (vol.frame4D ?? 0) * frameBytes
   const ovDims = vol.hdr.dims.slice(1, 4)
-  const paqdData = paqdResampleRaw(raw, dimsOut, ovDims, mtx as Float32Array)
+  const paqdData = paqdResampleRaw(
+    raw.subarray(frameStart, frameStart + frameBytes),
+    dimsOut,
+    ovDims,
+    mtx as Float32Array,
+  )
   if (vol.hiddenLabels?.length) dropHiddenPaqdLabels(paqdData, vol.hiddenLabels)
   // `??` only narrows the type: colormapLabel is set on this path.
   const label = shownLabelLut(vol) ?? vol.colormapLabel

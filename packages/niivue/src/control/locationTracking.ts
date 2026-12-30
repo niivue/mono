@@ -1,4 +1,5 @@
 import type { vec3 } from 'gl-matrix'
+import { isApproximate, labelName } from '@/control/sampling'
 import { getDrawingBitmap } from '@/drawing/drawingManager'
 import * as NVTransforms from '@/math/NVTransforms'
 import { isPaqd } from '@/NVConstants'
@@ -33,11 +34,6 @@ export interface LocationContext {
   _drawLutKey?: string
   lastPointerX: number
   lastPointerY: number
-}
-
-/** A streamed volume read from its coarse floor at `vox`, not a brick. */
-function isApproximate(vol: NVImage, vox: ArrayLike<number>): boolean {
-  return !vol.img && vol.voxelValue?.(vox[0], vox[1], vox[2]).exact === false
 }
 
 /**
@@ -104,13 +100,12 @@ export function buildLocationMessage(
         const lut = vol.colormapLabel
         const raw = getVoxelRGBA(vol, vvox[0], vvox[1], vvox[2])
         if (raw[2] > 2 && lut.labels) {
-          // R and G hold label values; labels is indexed from lut.min.
-          const min = lut.min ?? 0
-          const label1 = lut.labels[raw[0] - min] ?? `label(${raw[0]})`
+          // R and G hold label values.
+          const label1 = labelName(lut, raw[0]) ?? `label(${raw[0]})`
           entry.label = label1
           valStr += `${label1} (${Math.round((100 * raw[2]) / 255)}%)`
           if (raw[3] > 2) {
-            const label2 = lut.labels[raw[1] - min] ?? `label(${raw[1]})`
+            const label2 = labelName(lut, raw[1]) ?? `label(${raw[1]})`
             valStr += ` ${label2} (${Math.round((100 * raw[3]) / 255)}%)`
           }
         }
@@ -120,7 +115,7 @@ export function buildLocationMessage(
         const labelMin = lut.min ?? 0
         const labelMax = lut.max ?? 0
         if (labelIdx >= labelMin && labelIdx <= labelMax && lut.labels) {
-          const label = lut.labels[labelIdx - labelMin]
+          const label = labelName(lut, labelIdx)
           entry.label = label
           valStr += label ?? `label(${labelIdx})`
         } else {

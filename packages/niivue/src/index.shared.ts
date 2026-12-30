@@ -175,6 +175,8 @@ export type {
   NiiVueLocation,
   NiiVueLocationSlide,
   NiiVueLocationValue,
+  NiiVueMeshSample,
+  NiiVueVolumeSample,
   NiiVueOptions,
   NVBounds,
   NVConnectomeData,

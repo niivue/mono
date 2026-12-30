@@ -111,6 +111,13 @@ const mm = nv1.getCrosshairPos() // world mm
 nv1.crosshairPos = [0.5, 0.5, 0.5] // scene fraction: centre of the scene
 ```
 
+`sampleVolumes(mm?)` and `sampleMeshes(mm?)` read a point in world mm
+(default: the crosshair) without moving it. The first returns every volume's
+value and label; `value` is `null` outside the grid (then `outside` is set),
+when not in memory, or when not finite, so 0 is a stored zero. The second
+returns the nearest vertex of every triangulated mesh with its layers'
+values, however far: check `distanceMM`.
+
 **Layout** (no prefix -- delegate to `model.layout`):
 `sliceType`, `mosaicString`, `showRender`, `multiplanarType`, `heroFraction`, `heroSliceType`, `heroPosition`, `isEqualSize`, `isMosaicCentered`, `tileMargin`, `layoutInset`, `isRadiological`, `isSagittalNoseLeft`, `sliceAlignment`, `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`, `isSingleViewFillCanvas`
 

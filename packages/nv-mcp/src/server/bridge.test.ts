@@ -362,20 +362,28 @@ describe('Bridge', () => {
     expect((await call).result).toBe('ok')
   })
 
-  it('answers from the only tab, then asks for a choice once there are two', async () => {
-    const bridge = new Bridge()
-    tab(bridge, 't1', 'one', () => 'from one')
+  it('sends an unnamed call to neither of two tabs, even while one reloads', async () => {
+    const bridge = new Bridge({ returnGraceMs: 50 })
+    const one = tab(bridge, 't1', 'one', () => 'from one')
     expect((await bridge.call('where_am_i')).result).toBe('from one')
-    tab(bridge, 't2', 'two', () => 'from two')
-    // The tab that answered before keeps answering.
+    const two = tab(bridge, 't2', 'two', () => 'from two')
+    await expect(bridge.call('load_volume')).rejects.toThrow(/none is chosen/)
+    expect([one.sent.length, two.sent.length]).toEqual([1, 0])
+    // Both reload, and the first back must not take the call.
+    bridge.detach(one)
+    const during = bridge.call('load_volume')
+    bridge.detach(two)
+    const back = tab(bridge, 't1', 'one')
+    await tick()
+    const other = tab(bridge, 't2', 'two')
+    await expect(during).rejects.toThrow(/none is chosen/)
+    expect([...back.sent, ...other.sent]).toEqual([])
+    // Closed for good, it leaves the other the only one.
+    bridge.detach(other)
     expect((await bridge.call('where_am_i')).tab.id).toBe('t1')
-    expect(bridge.list().map((t) => [t.id, t.bound])).toEqual([
-      ['t1', true],
-      ['t2', false],
-    ])
   })
 
-  it('with two tabs and no history, fails with the list until use_tab chooses', async () => {
+  it('with two tabs, fails with the list until use_tab chooses', async () => {
     const bridge = new Bridge()
     tab(bridge, 't1', 'one', () => 'from one')
     tab(bridge, 't2', 'two', () => 'from two')
@@ -409,6 +417,30 @@ describe('Bridge', () => {
     await expect(b2.call('where_am_i')).rejects.toThrow(
       /chosen with use_tab \(t1\) is no longer connected/,
     )
+  })
+
+  it('takes a tab chosen while a call waits for the one chosen before', async () => {
+    const bridge = new Bridge({ returnGraceMs: 20 })
+    const one = tab(bridge, 't1', 'one')
+    tab(bridge, 't2', 'two')
+    bridge.use('t1')
+    bridge.detach(one)
+    const during = bridge.call('where_am_i')
+    bridge.use('t2')
+    expect((await during).tab.id).toBe('t2')
+    expect((await bridge.call('where_am_i')).tab.id).toBe('t2')
+  })
+
+  it('fails every call waiting for a chosen tab that does not return', async () => {
+    const bridge = new Bridge({ returnGraceMs: 20 })
+    const one = tab(bridge, 't1', 'one')
+    const two = tab(bridge, 't2', 'two')
+    bridge.use('t1')
+    bridge.detach(one)
+    const calls = [bridge.call('sample_point'), bridge.call('set_camera')]
+    for (const { status } of await Promise.allSettled(calls))
+      expect(status).toBe('rejected')
+    expect(two.sent).toEqual([])
   })
 
   it('fails what is pending when its tab goes, and ignores a stale socket', async () => {
@@ -457,11 +489,17 @@ describe('Bridge', () => {
     const first = tab(bridge, 't1', 'one', () => 'before')
     await bridge.call('where_am_i')
     bridge.detach(first)
-    const during = bridge.call('where_am_i')
-    tab(bridge, 't1', 'one', () => 'after')
+    const during = bridge.call('load_volume')
+    const next = bridge.call('set_volume')
+    const back = tab(bridge, 't1', 'one', () => 'after')
     const answer = await during
     expect(answer.result).toBe('after')
     expect(answer.reloaded).not.toBeNull()
+    await next
+    expect(back.sent.map((text) => JSON.parse(text).method)).toEqual([
+      'load_volume',
+      'set_volume',
+    ])
   })
 
   it('gives up on a tab that does not come back within the default grace', async () => {

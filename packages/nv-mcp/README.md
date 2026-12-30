@@ -11,7 +11,7 @@ The package has four entry points, and nothing in it knows about the app that ho
 | Entry | Runs in | Holds |
 |---|---|---|
 | `@niivue/nv-mcp` | both | The wire messages, the plane arithmetic, region matching and the AAL spoken-name table |
-| `@niivue/nv-mcp/server` | Bun | The bridge that knows tabs by id, the core tools, `startServer` |
+| `@niivue/nv-mcp/server` | Bun (the bridge and tools also on Node) | The bridge that knows tabs by id, the core tools, `startServer` |
 | `@niivue/nv-mcp/browser` | the page | The client that keeps the socket open, the handlers that answer the core tools from a NiiVue instance, and `bindControls` |
 | `@niivue/nv-mcp/uikit` | the page | `uikitControls`, a control surface that draws an agent's controls on the canvas with `@niivue/uikit` |
 
@@ -23,7 +23,7 @@ An app adds its own tools as an *extension* without touching the core. `apps/dem
 bun add @niivue/nv-mcp
 ```
 
-The server side runs under [Bun](https://bun.sh), because it uses `Bun.serve` for the HTTP and WebSocket ends together. The browser side is plain DOM and WebSocket. `@niivue/niivue` is an optional peer dependency: the browser entry is written against its 1.0 API but imports nothing from it, so any object with the same members will do (see `View` in `browser/view.ts`); its add methods must resolve with the object added, or `null`. `@niivue/uikit` is an optional peer dependency too, needed only by the `uikit` entry.
+`startServer` runs under [Bun](https://bun.sh), because it uses `Bun.serve` for the HTTP and WebSocket ends together. The browser side is plain DOM and WebSocket. `@niivue/niivue` is an optional peer dependency: the browser entry is written against its 1.0 API but imports nothing from it, so any object with the same members will do (see `View` in `browser/view.ts`); its add methods must resolve with the object added, or `null`. `@niivue/uikit` is an optional peer dependency too, needed only by the `uikit` entry.
 
 ## Usage
 
@@ -46,7 +46,7 @@ That listens on `127.0.0.1:4242` (both configurable) and serves three paths:
 |---|---|
 | `/mcp` | The streamable HTTP endpoint an agent's client connects to. Stateless: each request gets its own `McpServer`, all sharing one bridge. |
 | `/app` | The WebSocket the page keeps open |
-| `/` | A plain-text status page listing the connected tabs, with `*` on the one that answers |
+| `/` | A plain-text status page listing the connected tabs, with `*` on the one a call without `tab` goes to |
 
 `startServer` returns the running server with its `bridge`, `url`, `appUrl` and a `stop()`. Pass `log` to route its lines somewhere other than the console, `bridge` options to tune timeouts or the message an agent reads when no page is connected, `pageUrl` so `new_tab` can hand out the address that opens the page as a named tab, `instructions` for what an agent reads when it connects (what the page shows and can fetch, which the tools cannot know), and a `Bridge` of your own if you wire the HTTP yourself.
 
@@ -58,6 +58,10 @@ startServer({
   allowedHosts: ['niivue.local:4242'],
 })
 ```
+
+These checks are not a login. Any program that can reach the port, including one run by another account on the same machine, can drive every connected page. Keep the server on loopback, on a machine only you use, or put your own authentication in front of it.
+
+`Bridge` and `buildServer` also run on Node, with your own sockets, MCP transport, and `Origin` and `Host` checks: see [Running the server on Node](docs/your-app.mdx#running-the-server-on-node).
 
 Calls to one tab go one at a time, in the order they were made. The page's handlers all change the one scene, so an agent that fires several tools together gets each answered against the scene the one before left rather than racing them.
 
@@ -189,7 +193,7 @@ Coordinates are in millimetres whatever unit a file uses: NiiVue converts microm
 | `load_ome_zarr` | `url`, `level?`, `channel?`, `timepoint?`, `stream?`, `lazy_time?`, `labels?` | Loads an OME-Zarr store, replacing what is shown: one pyramid level whole (each active channel a volume; the finest level that fits otherwise; with `lazy_time`, `set_volume` `frame` fetches that timepoint for every channel; `labels`, or the store's `image-label` metadata, shows it with a label colormap, coloured as the store states when it does), or with `stream` brick by brick through NiiVue's chunked volume (a segmentation, by `labels` or its metadata, in its stated colours, else `Random`; its workers stop once the volume is removed or the viewer destroyed). The page provides `@niivue/nv-ext-tile/zarr` as `host.omeZarr` (`() => import('@niivue/nv-ext-tile/zarr')`); a page without it declines. Reports the name, the volume count and the bounds |
 | `load_tiff` | `url`, `channel?`, `timepoint?` | Loads a microscopy TIFF (OME-TIFF, ImageJ hyperstack or Zeiss LSM), replacing what is shown: each channel a volume in its own colour (or only `channel`), at `timepoint` (the first otherwise; `set_volume` `frame` shows the others), through NiiVue's `loadTiffVolumes`. The page provides `{ loadTiffVolumes }` from `@niivue/niivue` as `host.tiff`; a page without it declines. Reports the name, the volume count and the bounds |
 | `add_overlay` | `url`, `name?`, `labels?`, `colormap?`, `opacity?`, `cal_min?`, `cal_max?`, `colormap_negative?`, `cal_min_neg?`, `cal_max_neg?`, `colorbar?`, `legend?` | Draws another volume over whatever the page shows, keeping it, whether the page opened with it or `load_volume` brought it. `labels: freesurfer` draws a segmentation with FreeSurfer's names and colours, and `labels` as the address of a label table JSON (`R`, `G`, `B` and `labels` arrays, as NiiVue reads them) draws any other atlas with its own; otherwise a colormap with a display window (`cal_min`, `cal_max`), a second colormap and window for negative values, and a colorbar. With neither, a label image keeps the table NiiVue picks for it, unless a window or `colormap_negative` is given, and any other draws in `warm`. A label map has no window, so `cal_min`, `cal_max`, `cal_min_neg` and `cal_max_neg` are refused with `labels`. A `null` bound asks for the image's default (`cal_min_neg` or `cal_max_neg` null: mirror the positive window), and a CT colormap fills a bound left out from its own window. A new `load_volume` clears the overlays. Like `load_volume`, it cannot read a file on the person's computer by its path. Reports the overlay as `volume`, with its index |
-| `where_am_i` | | The crosshair in millimetres and fractions, the volumes shown and how each is drawn, the plane cut, the camera, the view layout, the instances and global camera when `set_instances` has laid some out, the slide plane's `channels`, `channelBlend` and `colorManagement` when one is set, and its `slide` samples under the crosshair (as `sample_slide` reports them) when the crosshair, projected onto the plane, is on the slide, the page's description of the place, and whatever state the app adds. Says which tab answered |
+| `where_am_i` | | The crosshair in millimetres and fractions, the volumes shown and how each is drawn, the plane cut, the camera, the view layout, the instances and global camera when `set_instances` has laid some out, the slide plane's `channels`, `channelBlend` and `colorManagement` when one is set, and its `slide` samples under the crosshair (as `sample_slide` reports them) when the crosshair, projected onto the plane, is on the slide, the page's description of the place, and whatever state the app adds |
 | `list_regions` | `query?` | The atlas regions the page can navigate to: label, spoken name, centroid in millimetres, voxel count. `query` filters by label or name |
 | `go_to_region` | `region`, `plane?` | Moves the crosshair to a region's centroid, turns the camera to face the cut, cuts a plane through the point, and announces the place. `plane` is a side, a slice name or `current`. An ambiguous name fails and lists the candidates |
 | `go_to_point` | `mm?`, `vox?`, `plane?`, `label?` | Moves the crosshair to a point in the volume's world millimetres, or to a voxel of the base volume, cuts a plane through it facing the camera, and announces it, prefixed with `label` when given. The same move as `go_to_region`, for any space |
@@ -210,7 +214,7 @@ channel stacks, or anything over a streamed volume (itself traced only under a
 `'slices'` budget plan). The voxel drawing is drawn as labels, unless an overlay or
 label volume is visible.
 
-Every tool below `new_tab` also takes `tab?`, the id of the tab to ask; without it the answering tab is asked, as the Tabs section explains.
+Every tool below `new_tab` also takes `tab?`, the id of the tab to ask. Without it the call goes to the tab chosen with `use_tab`, or to the only one connected; see [Tabs](#tabs).
 
 Every reply is a line of prose for the agent to read, then the JSON the page returned. Failures are tool errors with the page's own message.
 
@@ -315,6 +319,7 @@ host.controls = bindControls(surface, { view: nv, actions, data: host.data })
 |---|---|---|
 | `set_viewport` | `pan?`, `zoom?`, `bounds?`, `reset?` | Pans and zooms the canvas in 2D, bounds where NiiVue draws to a box of fractions (or `null` to clear it), or resets |
 | `map_point` | `canvas?`, `mm?`, `vox?` | What is under a canvas pixel (the tile, the slice, the point in millimetres), or where a point in millimetres or a voxel lands on the canvas |
+| `sample_point` | `mm?`, `vox?` | Reads what is at a point without moving the crosshair, through NiiVue's `sampleVolumes` and `sampleMeshes`: a point in millimetres or a voxel of the base volume (not both), or else the crosshair. `volumes`, base first: `index`, `id`, `name`, `frame`, nearest `vox`, `value` (null when there is none to read; `outside` when off the grid), `label` for an atlas, and `approximate` when read from a coarser level. `meshes`, triangulated only: `index`, `name`, nearest `vertex`, its `position` and `distanceMM`, and each layer's `value` and `label`. Check `distanceMM`: a far surface answers too, and on a folded cortex the nearest vertex can lie across a sulcus |
 | `pick_point` | `canvas`, `move_crosshair?` | Depth-picks a canvas pixel (device pixels, as `map_point` and `screenshot` count them) through NiiVue's `pickAt`, as a double-click does: the world point of the first drawn volume voxel or mesh under it, on a slice or the render (on a channel stack any drawn channel answers), or `mm: null` on a miss. With `move_crosshair` the crosshair goes there and `where` is the `where_am_i` reply |
 | `set_slide` | `level?`, `plane?` (`{z, t}`), `nearest?`, `clear_plane?`, `drawing?`, `max_raster?`, `channel?`, `visible?`, `colormap?`, `color?`, `cal_min?`, `cal_max?`, `channel_blend?`, `color_management?` | For a whole-slide image: the level the slide plane shows (or `null` for automatic), its focal plane and time point (`plane`, through `setSlidePlaneIndex`: the old plane stays until the new one is ready; `planeCommitted` is false when a newer switch superseded it; a plane outside the reported `planes` is refused before anything changes) and nearest or linear sampling (`nearest`, `setSlidePlaneInterpolation`), clearing the plane, the slide drawing (`create`, `clear`, `undo`, `end`), and the visibility, colormap (or an exact `color`, `#rrggbb`, registered as a black-to-colour ramp through `addColormap`) and window (`cal_min`/`cal_max` null takes the stored range's end) of one `channel`, by index or by exact name, case ignored (a name two channels share is refused), with how the channels blend (`max` or `additive`; an RGB slide stays additive), and whether the slide's ICC colour profile applies (`color_management`), through NiiVue's `setSlideChannel`, `setSlideChannelBlend` and `setSlideColorManagement`; without a slide plane the channel arguments, `plane` and `nearest` are declined, and `clear_plane` does not combine with them. Channel changes apply first, so a rejected one (unknown colormap, crossed bounds) changes nothing. Reports `channels`, `channelBlend`, `colorManagement` and `planeIndex` when a slide plane is set, a default bound as null; `where_am_i` reports them too |
 | `sample_slide` | `x`, `y`, `fetch?` | For a whole-slide image: each channel's value at slide base-level pixel (`x`, `y`) through NiiVue's `slideSampleAt`, from the finest cached tile, or with `fetch` through `loadSlideSampleAt`, which fetches the full-resolution tile first (hidden channels are never fetched). Reports `slide: {id, name, x, y, samples}`, one sample per channel: `value` (data units; null = unavailable, and `missing` says why: `outside`, `hole`, `uncached` or `hidden`), `stored`, `level` and `exact` (false at a coarser level or on quantized data). Declined, before anything is read, without a slide plane, or with `fetch` on a page that cannot fetch |
@@ -343,13 +348,13 @@ A page opened with `?tab=<id>` in its address takes that id instead, and keeps i
 Which tab answers a call:
 
 - **The call names a `tab`**: that one, if it is connected, else the call fails and lists the tabs. The choice made with `use_tab` is left as it was.
-- **One tab connected**: that one.
-- **A tab chosen with `use_tab`**: that one, for as long as it is connected.
-- **Several connected and none chosen**: the one that answered last, if it is still connected; otherwise the call fails and lists the tabs, so the agent can call `use_tab` rather than drive a tab nobody is looking at.
+- **A tab chosen with `use_tab`**: that one, across its reloads. Once it is gone the next call fails and says so, and the choice ends.
+- **One tab connected**: that one. If another went away in the last few seconds, the call waits for it first, since it may be reloading.
+- **Several connected and none chosen**: the call fails and lists the tabs. Nothing is sent.
 - **The tab reloads mid-call**: the call fails saying so. On the next call the bridge waits a few seconds for the same id to come back, then answers from it and puts a note at the top of the reply saying the tab reloaded and what its state was before and is now, so the agent knows the crosshair, plane and anything the app adds started over. The note is said once. A page that comes back on a new socket without reloading, after the server restarted or the socket dropped, says so in its hello and gets no note, since its scene is as it was.
 - **No tab connected**: the call fails with `NO_APP` plus the server's `noTabHint`, so the agent can tell the person what to open.
 
-Every answer carries `tab: {id, title}` in `where_am_i`, and `list_tabs` marks the one that is answering.
+Every answer says which tab gave it: `tab: {id, title}` in the JSON, or a line above it when the answer is a list. `list_tabs` marks as `bound` the tab a call without `tab` goes to, if there is one.
 
 ## Adding tools
 

@@ -1,3 +1,25 @@
+## 1.0.0-rc.377 (2026-12-30)
+
+### Features
+
+- ⚠️  **nv-mcp:** sample a point and require a tab when several are open ([#1108](https://github.com/niivue/mono/pull/1108))
+
+### Breaking Changes
+
+- **nv-mcp:** sample a point and require a tab when several are open  ([#1108](https://github.com/niivue/mono/pull/1108))
+  nv-mcp calls without tab need use_tab when several tabs are open; AnswerOptions.withTab is removed.
+  * fix(niivue): preserve raster editing mode when loading a document
+  * fix: keep MCP calls on their own tab and labels on the shown frame
+  An unnamed MCP call waits only for the chosen or sole tab, and fails at once when another tab may be reloading, so an edit cannot reach another viewer or be overtaken. Loading a document keeps the raster editing mode for the fill policy and change events. Label centroids follow the shown frame, and gaps in a sparse label table have no name.
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.375
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.376 (2026-12-30)
 
 ### Features

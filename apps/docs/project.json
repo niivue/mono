@@ -23,6 +23,7 @@
         "!{projectRoot}/dist/**/*",
         "!{projectRoot}/.astro/**/*",
         "{workspaceRoot}/packages/niivue/examples/**/*",
+        "{workspaceRoot}/packages/ipyniivue/examples/*.ipynb",
         "{workspaceRoot}/packages/*/docs/**/*",
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
@@ -61,6 +62,7 @@
         "typescript",
         "{projectRoot}/public/img/gallery/*",
         "{workspaceRoot}/packages/niivue/examples/**/*",
+        "{workspaceRoot}/packages/ipyniivue/examples/*.ipynb",
         "{workspaceRoot}/.github/pages/index.html",
         "{workspaceRoot}/apps/*/*.html",
         "{workspaceRoot}/apps/*/src/**/*",
@@ -70,6 +72,7 @@
     },
     "screenshots": {
       "command": "bun scripts/screenshots.ts",
+      "dependsOn": [{ "projects": ["ipyniivue"], "target": "codegen" }],
       "options": {
         "cwd": "{projectRoot}"
       }

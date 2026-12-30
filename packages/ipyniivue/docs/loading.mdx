@@ -13,7 +13,7 @@ can be called straight after `display(nv)`.
 
 ```python
 nv.add_volume_from_url(
-    "https://niivue.github.io/mono/volumes/mni152.nii.gz",
+    "https://data.niivue.com/mni152.nii.gz",
     colormap="gray",
     cal_min=30,
     cal_max=80,
@@ -27,9 +27,7 @@ and `opacity` do what their names say. See
 [Loading images](/guide/loading/) in the NiiVue guide for the others.
 
 The example notebooks load their sample images from
-`https://niivue.github.io/mono/volumes/` and
-`https://niivue.github.io/mono/meshes/`, and you can use them to try
-things out.
+`https://data.niivue.com/`, and you can use them to try things out.
 
 ## From a file on disk
 
@@ -58,7 +56,7 @@ nv.add_volume_from_array(data, affine=img.affine, colormap="gray")
 ipyniivue wraps the array in a NIfTI image with nibabel and sends that.
 Without `affine` it uses the identity matrix. The array's data type is kept
 as it is, so if an image does not appear, cast it to `float32` first. This
-needs NumPy and nibabel, which the `examples` extra installs.
+needs NumPy and nibabel, which the `arrays` extra installs.
 
 If you already hold the bytes of an image file, for example from a download
 that needs a login, send them as they are. The name tells NiiVue the format:
@@ -75,7 +73,7 @@ takes a list of NiiVue's volume options as dictionaries, with camelCase
 keys, and the first image is the background:
 
 ```python
-base = "https://niivue.github.io/mono/volumes"
+base = "https://data.niivue.com"
 nv.load_volumes([
     {"url": f"{base}/mni152.nii.gz"},
     {"url": f"{base}/spmMotor.nii.gz", "colormap": "warm", "calMin": 3, "calMax": 6},
@@ -103,7 +101,7 @@ is its URL unless you choose one when loading, as here. For a large series,
 
 ```python
 nv.add_mesh_from_url(
-    "https://niivue.github.io/mono/meshes/BrainMesh_ICBM152.lh.mz3",
+    "https://data.niivue.com/BrainMesh_ICBM152.lh.mz3",
     color=[1, 0.7, 0.6, 1],
 )
 ```

@@ -9,13 +9,14 @@ import {
   buildGraph,
   collectGallery,
   EXAMPLES_DIR,
+  NOTEBOOKS_DIR,
   PAGES_INDEX,
 } from './lib/gallery'
 import { docsId } from './lib/packageDocs'
 
-// One entry per page in packages/niivue/examples and per demo app on the
-// Pages index, rebuilt in dev whenever an example, the Pages index, a listed
-// app's page or source, or a thumbnail is added, changed or removed.
+// One entry per page in packages/niivue/examples, ipyniivue notebook and demo
+// app on the Pages index, rebuilt in dev whenever one of them, an app's source
+// or a thumbnail is added, changed or removed.
 const gallery = defineCollection({
   loader: {
     name: 'niivue-gallery',
@@ -25,13 +26,14 @@ const gallery = defineCollection({
       const examplesDir = path.join(repoRoot, EXAMPLES_DIR)
       const pagesIndex = path.join(repoRoot, PAGES_INDEX)
       const thumbsDir = path.join(siteDir, 'public/img/gallery')
-      const watched = [examplesDir, pagesIndex, thumbsDir]
+      const notebooksDir = path.join(repoRoot, NOTEBOOKS_DIR)
+      const watched = [examplesDir, notebooksDir, pagesIndex, thumbsDir]
       const sync = async () => {
         const examples = collectGallery(repoRoot, buildGraph(repoRoot))
         // Each listed demo app's page, src/ and every file its listing shows.
-        // The examples folder is watched whole above.
+        // The examples and notebooks folders are watched whole above.
         for (const { source, files } of examples) {
-          if (source.startsWith(EXAMPLES_DIR)) continue
+          if (source.startsWith('packages/')) continue
           for (const p of [
             source,
             path.join(path.dirname(source), 'src'),

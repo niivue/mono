@@ -262,10 +262,12 @@ const EVENTS = [
   "volumeUpdated",
 ]
 
-// Per-widget runtime state. anywidget passes different proxy
-// objects to initialize() and render(), so key by the stable
-// model id instead of proxy object identity.
-const STATE = new Map()
+// Per-viewer runtime state. anywidget passes different proxy objects to
+// initialize() and render(), so key by the id Python gives each viewer
+// (_anywidget_id names the class: viewers sharing one module would collide).
+// Page-wide, because Jupyter imports this module once per viewer and
+// broadcast_to has to find the others.
+const STATE = (globalThis.__ipyniivue_viewers ??= new Map())
 const createState = () => {
   let initializedResolve = null
   const initializedPromise = new Promise((r) => { initializedResolve = r })
@@ -280,20 +282,16 @@ const createState = () => {
     mountedPromise,
     commandQueue: Promise.resolve(),
     lastInboxSeq: 0,
-    outboxSeq: 0,
+    attached: null,
     hasAttached: false,
-    canvas: null,
-  }
-}
-const stateKey = (model) => {
-  try {
-    return model.get("_anywidget_id") || model
-  } catch {
-    return model
+    box: null,
+    views: [],
+    released: false,
+    links: null,
   }
 }
 const getState = (model) => {
-  const key = stateKey(model)
+  const key = model.get("_viewer_id")
   let state = STATE.get(key)
   if (!state) {
     state = createState()
@@ -301,8 +299,16 @@ const getState = (model) => {
   }
   return state
 }
-const deleteState = (model) => {
-  STATE.delete(stateKey(model))
+// Apply a viewer's broadcast_to to the targets now on the page.
+const applyLinks = ({ nv, links }) => {
+  const targets = links.ids.map((id) => STATE.get(id)).filter((t) => t?.hasAttached)
+  nv.broadcastTo(targets.map((t) => t.nv), links.opts)
+}
+// A viewer came or went: update those linked to it.
+const refreshLinksTo = (id) => {
+  for (const s of STATE.values()) {
+    if (s.nv && s.links?.ids.includes(id)) applyLinks(s)
+  }
 }
 
 // Recursively coerce typed arrays (vec3/vec4 etc.) into plain arrays
@@ -320,6 +326,7 @@ const toJsonSafe = (v, seen, full = false, response = false) => {
   if (t === "function" || t === "symbol" || t === "undefined") return null
   if (t === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v)
   if (ArrayBuffer.isView(v)) {
+    if (response && v instanceof Uint8Array) return toBinaryPayload(v)
     if (full || v.length <= TJS_TYPED_MAX) return Array.from(v)
     return response ? toBinaryPayload(v) : null
   }
@@ -379,19 +386,42 @@ const toBinaryPayload = (v) => {
 // JS-to-Python message routing. That's the bug that took us hours
 // to find. See https://anywidget.dev/blog/anywidget-lifecycle/.
 async function initialize({ model }) {
+  const viewerId = model.get("_viewer_id")
+  // The frontend rebuilt this model without destroying the old one.
+  if (STATE.get(viewerId)?.nv) STATE.delete(viewerId)
   const state = getState(model)
 
-  // Outbox writer. JS-to-Python messages route via a synthetic
-  // `_msg_outbox` trait. State-update is more reliable than
-  // `model.send()` in our anywidget setup.
-  const sendToPython = (body) => {
+  // Outbox: messages wait here until Python acknowledges them. `latest`
+  // (pointer-rate events) replaces a waiting event of the same name, unless
+  // another message, such as a click, came between.
+  // Python ignores a seq it has seen, so count on from its ack, which another
+  // page showing this widget may have raised.
+  let outbox = []
+  let outboxSeq = 0
+  const sendToPython = (body, latest = false) => {
     try {
-      model.set("_msg_outbox", { seq: ++state.outboxSeq, body })
+      const ack = model.get("_msg_outbox_ack") || 0
+      const last = outbox.findLastIndex((m) => !m.latest)
+      outbox = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
+      outboxSeq = Math.max(outboxSeq, ack) + 1
+      outbox.push({ seq: outboxSeq, latest, body })
+      model.set("_msg_outbox", [...outbox])
       model.save_changes()
     } catch (err) {
       console.warn("ipyniivue: outbox write failed:", err)
     }
   }
+  // Jupyter closes the kernel connection on a message over 10 MiB, and every
+  // waiting item travels in one message.
+  const fitsOutbox = (body) => {
+    const ack = model.get("_msg_outbox_ack") || 0
+    return JSON.stringify([...outbox.filter((m) => m.seq > ack), body]).length < 10e6
+  }
+  // Colab drops what a Python background task sends once its cell has ended,
+  // but not what Python sends while handling a message: so ask for it.
+  const colabPoll = globalThis.google?.colab && setInterval(() => {
+    model.send({ inbox_seen: (model.get("_msg_inbox") || []).at(-1)?.seq ?? state.lastInboxSeq })
+  }, 1000)
 
   const sameJsonValue = (a, b) => {
     try { return JSON.stringify(a) === JSON.stringify(b) }
@@ -435,6 +465,10 @@ async function initialize({ model }) {
       const body = { kind: "response", req_id: reqId, ok }
       if (ok) body.result = payload
       else body.error = String(payload)
+      if (ok && !fitsOutbox(body)) {
+        respond(false, "result is too large to send to Python (10 MB limit, about 7 MB of bytes, shared by waiting results)")
+        return
+      }
       sendToPython(body)
     }
     await state.mountedPromise
@@ -568,6 +602,12 @@ async function initialize({ model }) {
       respond(false, "NiiVue instance is not initialized")
       return
     }
+    if (msg.cmd === "broadcastTo") {
+      const [ids, opts] = coerceCommandArgs(msg.args)
+      state.links = { ids, opts }
+      applyLinks(state)
+      return
+    }
     const fn = nv[msg.cmd]
     if (typeof fn !== "function") {
       const errMsg = "unknown command: " + msg.cmd
@@ -578,9 +618,7 @@ async function initialize({ model }) {
     const finish = (result) => {
       syncReadOnlyProperties()
       if (reqId !== null) {
-        let safe = null
-        try { safe = toJsonSafe(result ?? null, undefined, false, true) } catch {}
-        respond(true, safe)
+        respond(true, toJsonSafe(result ?? null, undefined, false, true))
       }
     }
     const fail = (err) => {
@@ -761,7 +799,7 @@ async function initialize({ model }) {
       if (subscribedEvents === null || subscribedEvents.has(eventName)) {
         let detail = null
         try { detail = toJsonSafe(e && e.detail) } catch {}
-        sendToPython({ kind: "event", name: eventName, detail })
+        sendToPython({ kind: "event", name: eventName, detail }, isHighFreq)
       } else if (mirrored) {
         try { model.save_changes() } catch {}
       }
@@ -770,10 +808,17 @@ async function initialize({ model }) {
     evtListeners.push([eventName, handler])
   }
 
+  const heightHandler = () => {
+    if (state.box) state.box.style.height = model.get("height") + "px"
+  }
+  model.on("change:height", heightHandler)
+
   // Cleanup on widget disposal.
   return () => {
+    clearInterval(colabPoll)
     model.off("change:_msg_inbox", inboxHandler)
     model.off("change:_subscribed_events", subHandler)
+    model.off("change:height", heightHandler)
     for (const [pyName, handler] of observers) {
       model.off("change:" + pyName, handler)
     }
@@ -789,7 +834,8 @@ async function initialize({ model }) {
       if (typeof nv.destroy === "function") nv.destroy()
     }
     state.nv = null
-    deleteState(model)
+    if (STATE.get(viewerId) === state) STATE.delete(viewerId)
+    refreshLinksTo(viewerId)
   }
 }
 
@@ -804,38 +850,42 @@ async function render({ model, el }) {
     console.error('ipyniivue: render called without an initialized NiiVue')
     return
   }
-  // Reuse the existing canvas across views. NiiVue is bound to one
-  // canvas, so when the same widget is displayed in a second cell
-  // we move that canvas into the new container instead of creating
-  // a fresh blank one. (anywidget calls render() per view.)
-  let canvas = state.canvas
-  if (!canvas) {
-    canvas = document.createElement("canvas")
-    canvas.style.cssText = "width:100%;height:600px;display:block"
-    canvas.width = 640
-    canvas.height = 480
-    // Suppress JupyterLab's cell context menu on right-click.
-    // NiiVue uses right-click for secondary drag (clip plane,
-    // contrast, etc.); without stopPropagation the contextmenu
-    // event bubbles to JupyterLab's document handler, which pops
-    // up Cut Cell / Copy Cell / etc. Holding Shift bypasses both
-    // (matches NiiVue's existing escape hatch).
-    canvas.addEventListener("contextmenu", (e) => {
+  // NiiVue draws to one canvas: a second view takes it from the first and gives
+  // it back when it closes. The box stays when NiiVue replaces the canvas.
+  if (!state.box) {
+    const box = document.createElement("div")
+    box.style.height = model.get("height") + "px"
+    const canvas = document.createElement("canvas")
+    canvas.style.cssText = "width:100%;height:100%;display:block"
+    box.appendChild(canvas)
+    // NiiVue uses right-drag, so keep JupyterLab's cell menu closed.
+    // Shift + right-click still opens it.
+    box.addEventListener("contextmenu", (e) => {
       if (e.shiftKey) return
       e.preventDefault()
       e.stopPropagation()
     })
-    state.canvas = canvas
+    state.box = box
   }
-  el.appendChild(canvas)
+  el.appendChild(state.box)
+  state.views.push(el)
   // One animation frame for layout to measure the parent.
   await new Promise((r) => requestAnimationFrame(() => r()))
 
+  if (state.released) {
+    // Not restoreContext(): NiiVue takes that for a GPU failure and stops
+    // rebuilding after two.
+    state.released = false
+    await nv.reinitializeView()
+    state.mountedResolve?.()
+  }
   // Only the first render performs the attach + seed. Subsequent
-  // views reuse the canvas we created above.
+  // views reuse it.
+  state.attached ??= nv.attachToCanvas(state.box.firstChild)
+  await state.attached
   if (!state.hasAttached) {
-    await nv.attachToCanvas(canvas)
     state.hasAttached = true
+    refreshLinksTo(model.get("_viewer_id"))
     // A value Python set before display wins: the constructor ignores
     // options it does not know (customData, slideTool, ...).
     for (const [jsName, pyName] of PROPS_RW) {
@@ -881,8 +931,21 @@ async function render({ model, el }) {
     }
   }
   return () => {
-    // Per-view cleanup: nothing; canvas is detached by JupyterLab,
-    // and `nv` is destroyed by the initialize-cleanup callback.
+    state.views.splice(state.views.indexOf(el), 1)
+    state.views.at(-1)?.appendChild(state.box)
+    // Rerunning a cell drops its view but Python keeps the old widget. Free
+    // the GPU: browsers allow about 16 WebGL contexts, then blank the oldest.
+    // NiiVue rebuilds the scene if the widget is shown again.
+    setTimeout(() => {
+      if (state.views.length || !state.nv || !state.hasAttached || state.released) return
+      const gl = state.box.firstChild.getContext("webgl2")
+      const ext = gl?.getExtension("WEBGL_lose_context")
+      if (!ext) return
+      ext.loseContext()
+      state.released = true
+      // Commands wait for the next view, as they did for the first.
+      state.mountedPromise = new Promise((r) => { state.mountedResolve = r })
+    }, 1000)
   }
 }
 

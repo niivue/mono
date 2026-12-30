@@ -1,7 +1,7 @@
 # docs-site
 
 The NiiVue documentation site: Markdown guides with live demos, plus a
-gallery of the example pages and demo apps. Built with
+gallery of the example pages, demo apps and Python notebooks. Built with
 [Astro](https://astro.build/) and [Starlight](https://starlight.astro.build/)
 and deployed to `https://niivue.com/docs/` by `.github/build-pages.sh`.
 
@@ -17,7 +17,8 @@ bunx nx build docs-site   # static build in apps/docs/dist
 - `src/lib/gallery.ts`: builds the repository knowledge graph
   (`bun run graph:build`) and turns each card in `packages/niivue/examples/index.html` and
   `.github/pages/index.html` into a gallery entry, so adding a card there adds
-  it to the gallery. The code shown for an example is its inline script plus the
+  it to the gallery. Each notebook in `packages/ipyniivue/examples` is an entry
+  too. The code shown for an example is its inline script plus the
   local modules the graph links it to. `src/content.config.ts` loads it as the
   `gallery` collection, and `src/pages/gallery/` renders it.
 - `src/lib/markdown.ts`: each guide as Markdown at `<page>/index.md` (with
@@ -30,7 +31,8 @@ bunx nx build docs-site   # static build in apps/docs/dist
 - `scripts/screenshots.ts` (`bunx nx screenshots docs-site [-- slug...]`):
   captures gallery thumbnails, running any per-demo `PREPARE` steps first.
   Set `DOCS_EXAMPLES_BASE` to the server root (`http://localhost:5273/`),
-  not `/examples/`. `bunx nx test docs-site` fails when a gallery entry has
+  not `/examples/`. Notebooks run in JupyterLab, so they need Pixi and port
+  8899. `bunx nx test docs-site` fails when a gallery entry has
   no thumbnail or a thumbnail has no entry.
 
 Environment variables:

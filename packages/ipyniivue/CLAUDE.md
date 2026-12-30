@@ -37,14 +37,14 @@ Recommended demo path: display, queue loads, queue bitmap. See
 ```
 scripts/codegen.ts           # AST walker + bundler. Produces all generated files.
 api.generated.json           # Structured descriptor of the niivue API surface (committed)
-src/ipyniivue/__init__.py    # Re-exports NiiVue and NIIVUE_EVENT_NAMES
+src/ipyniivue/__init__.py    # Re-exports NiiVue, NIIVUE_EVENT_NAMES and the enums; `__version__`
 src/ipyniivue/widget.py      # Hand-written subclass with on/off, helpers, dispatch
-src/ipyniivue/_generated.py  # Auto-generated traitlets + command methods + event names
+src/ipyniivue/_generated.py  # Auto-generated traitlets + command methods + event names + enums
 src/ipyniivue/static/
   _widget.template.js        # Auto-generated reviewable JS (PROPS_*, EVENTS, lifecycle)
-  widget.js                  # Auto-generated bundled JS (~1.3 MB; includes niivue) (gitignored — `bunx nx codegen ipyniivue` builds it)
+  widget.js                  # Auto-generated bundled JS (~3 MB; includes niivue) (gitignored — `bunx nx codegen ipyniivue` builds it)
 examples/                    # 01_hello_volume.ipynb + ports of niivue demo HTMLs
-tests/                       # Python smoke tests (bun-run via `bunx nx test ipyniivue`)
+tests/                       # Python and Bun unit tests (`nx test`); widget.e2e.ts renders in Chromium (`nx e2e`)
 pyproject.toml               # Unified manifest: PEP 621 metadata, hatchling build, pixi env, ruff, mypy, pytest
 ```
 
@@ -83,7 +83,7 @@ After Bun.build produces the bundle, codegen rewrites every
 URL inlined into `widget.js`. anywidget serves the ESM via a `blob:`
 URL that has no hierarchical base, so `new URL(..., import.meta.url)`
 would throw at module init. This inlining is what pushes `widget.js`
-to ~1.3 MB — fonts, matcaps, and other niivue `dist/assets/*` are
+to ~3 MB — fonts, matcaps, and other niivue `dist/assets/*` are
 embedded in the bundle.
 
 ## Module-boundary exception
@@ -102,8 +102,8 @@ How the dependency surfaces in Nx's graph:
 - The generated [_widget.template.js](src/ipyniivue/static/_widget.template.js)
   contains real `import { ... } from '@niivue/nv-ext-image-processing'`
   statements that Nx's `@nx/js` plugin picks up as a static project edge.
-- `bunx nx graph` will show `ipyniivue -> nv-ext-image-processing` (and
-  potentially other `nv-ext-*` packages once Phase B.2 / B.3 land).
+- `bunx nx graph` will show `ipyniivue -> nv-ext-image-processing` and
+  `ipyniivue -> nv-ext-drawing`.
 - The boundary checker accepts this edge because `ipyniivue` is in
   `PY_TO_TS_ALLOWED`.
 
@@ -117,7 +117,7 @@ How the dependency surfaces in Nx's graph:
 - Adding more `@niivue/nv-ext-*` packages to the codegen bundle adds
   more graph edges automatically — no extra config needed beyond a
   `dependsOn` entry in [project.json](project.json) and a workspace
-  symlink via the root `package.json` devDependencies.
+  symlink via this package's `package.json` devDependencies.
 - If a future Python project (not ipyniivue) needs the same exception,
   add it explicitly to `PY_TO_TS_ALLOWED` — don't broaden the rule.
   The narrow allow-list is the design.
@@ -170,10 +170,14 @@ explicitly passes `null`.
 
 ### JS → Python responses and events
 
-Use the synced `_msg_outbox` Dict traitlet, **not** `model.send`.
-In this environment (Python 3.13, JupyterLab 4.4.x, ipywidgets 8.1.x,
-anywidget 0.9.x) raw `model.send` from JS succeeds JS-side but
-vanishes before reaching Python's `on_msg`. State-update sync via
+Use the synced `_msg_outbox` List traitlet, **not** `model.send`. Items stay
+in it until Python raises `_msg_outbox_ack`, because a frontend (Colab with a
+busy kernel, for one) can merge several state updates into the last. Colab
+also drops whatever a background task sends after its cell ends, so there the
+browser polls each second and Python resends `_msg_inbox` from the handler.
+When this was found (Python 3.13, JupyterLab 4.4.x, ipywidgets 8.1.x,
+anywidget 0.9.x) raw `model.send` from JS succeeded JS-side but
+vanished before reaching Python's `on_msg`. State-update sync via
 the trait channel is reliably delivered.
 
 Python's [widget.py](src/ipyniivue/widget.py) observes
@@ -208,13 +212,15 @@ voxel buffer in their detail, and serializing 50 MB across the comm
 disconnects the kernel.
 
 Command responses run `toJsonSafe` in `response` mode, with a
-binary fallback: large typed arrays and `ArrayBuffer` results are
+binary fallback: `Uint8Array`, other large typed arrays and `ArrayBuffer` results are
 encoded as `{"__ipyniivue_binary__": true, data: <base64>, byteLength,
 dtype}` instead of being truncated. Python's `_decode_js_value` in
 [widget.py](src/ipyniivue/widget.py) walks the response and turns
 those wrappers back into `bytes`, so paths like
 `await nv.serialize_document()` return real bytes rather than a
-truncated `null`. The event sanitizer keeps the conservative caps
+truncated `null`. A reply that would take the outbox past 10 MB is sent
+as an error instead: Jupyter's server closes the kernel connection on a
+WebSocket message over 10 MiB. The event sanitizer keeps the conservative caps
 because event traffic is much higher-volume than command responses.
 
 After every successful command, the JS shim runs
@@ -251,10 +257,14 @@ only reflecting the initial render seed.
   listeners). Doing this in `render` causes per-view re-registration
   and breaks message routing — this is the bug that ate hours.
 - `render(model, el)` may run multiple times per model. Keep it to
-  DOM work (canvas, `nv.attachToCanvas`).
+  DOM work (canvas, `nv.attachToCanvas`). When the last view closes, its
+  cleanup gives up the WebGL context after 1 s; showing the widget again
+  rebuilds the view.
 - The `model` proxy passed to `initialize` and `render` is **not**
   guaranteed to be object-identity equal. Per-widget runtime state
-  is keyed by `_anywidget_id` in a module-level `Map`. Keying by the
+  is keyed by `_viewer_id` in a page-wide `Map`
+  (`globalThis.__ipyniivue_viewers`). `_anywidget_id` names the class,
+  so viewers sharing one module (marimo) would collide. Keying by the
   proxy itself can leave `render` waiting on a never-initialized
   state object — a blank container with no canvas and no console
   error.
@@ -299,20 +309,21 @@ flags, a hardware adapter, or platform-specific configuration.
   of the example notebooks follow this pattern.
 - Generated value-returning methods decode binary command responses
   (typed arrays / `ArrayBuffer`) into Python `bytes`, so programmatic
-  export paths like `await nv.serialize_document()` are fine. Plain
+  export paths like `await nv.serialize_document()` are fine up to about
+  7 MB; larger ones raise (`nv.save_document` downloads any size). Plain
   JSON-shaped responses still need to be reasonably small — the trait
   channel will move them but it is not a bulk-data pipe.
 - Don't expect `jupyter execute` (or the `smoke` Nx target via
   `nbconvert --execute`) to validate browser rendering. It runs the
   Python cells but never starts a browser, so `download_bitmap`
-  produces no file. Use a Playwright-driven JupyterLab session for
-  real bitmap verification (see "Headless bitmap smoke testing"
-  below).
+  produces no file. `bunx nx e2e ipyniivue` checks rendering; use a
+  Playwright-driven JupyterLab session for the bitmap download (see
+  "Headless bitmap smoke test" below).
 
 ## Skipped properties (no Python traitlet)
 
-The codegen walker skips seven `NVControlBase` properties whose TS
-types are non-serializable JS handles. Reach them through
+The codegen walker skips `NVControlBase` properties whose TS types are
+non-serializable JS handles. Reach the main ones through
 auto-generated command methods or hand-written helpers in
 [widget.py](src/ipyniivue/widget.py):
 
@@ -323,7 +334,7 @@ auto-generated command methods or hand-written helpers in
 | `drawingVolume` | `load_drawing`, `create_empty_drawing`, `close_drawing`, `draw_undo`, `draw_redo` |
 | `annotations` | `add_annotation`, `remove_annotation`, `clear_annotations`, `get_annotations_json` |
 | `annotationStyle` | individual `annotation_*` reactive props |
-| `customLayout` | `set_custom_layout`, `clear_custom_layout` |
+| `customLayout` | `clear_custom_layout` |
 | `volumeTransform` | `apply_image_transform`, `get_volume_transform_info` |
 
 The walker also skips methods that require browser-only handles or
@@ -333,7 +344,7 @@ function-bearing JS objects: `attachToCanvas`, `createExtensionContext`,
 canvas it creates, so no Python entry point is needed. Extension
 features are exposed through hand-written wrappers in
 [widget.py](src/ipyniivue/widget.py) — `apply_image_transform`,
-`interpolate_drawing_slices`, `save_document`, and friends — that
+`interpolate_drawing_slices`, `find_drawing_boundary_slices`, and friends — that
 construct the extension context inside the JS bundle and call into it.
 External loader and transform registration still need explicit
 browser-side plugin support before they can be exposed safely to
@@ -406,12 +417,12 @@ runs Python only and cannot validate this path.
 Three of the four codegen outputs are committed; the bundled
 `widget.js` is gitignored.
 
-| File | Size | Committed? | Why |
-| --- | --- | --- | --- |
-| `api.generated.json` | ~65 KB | yes | API diffs surface here per niivue release |
-| `src/ipyniivue/_generated.py` | ~34 KB | yes | reviewable Python API surface |
-| `src/ipyniivue/static/_widget.template.js` | ~27 KB | yes | reviewable JS template (lifecycle, command routing) |
-| `src/ipyniivue/static/widget.js` | ~1.3 MB | **no** | bundled, minified, niivue inlined; not reviewable |
+| File | Committed? | Why |
+| --- | --- | --- |
+| `api.generated.json` | yes | API diffs surface here per niivue release |
+| `src/ipyniivue/_generated.py` | yes | reviewable Python API surface |
+| `src/ipyniivue/static/_widget.template.js` | yes | reviewable JS template (lifecycle, command routing) |
+| `src/ipyniivue/static/widget.js` | **no** | bundled, niivue inlined; not reviewable |
 
 **`widget.js` is required at runtime** — anywidget's `_esm` field
 points to it. After cloning, run `bunx nx codegen ipyniivue` once
@@ -421,20 +432,21 @@ that exercise the widget should include the codegen step before any
 notebook execution.
 
 This split keeps the repo lean (a single niivue refresh used to
-churn ~1.3 MB of binary diff) while preserving the reviewable
-artifacts as a record of API change. PyPI publishing will need a
-build hook (`hatch-jupyter-builder` or equivalent) so `pip install`
-from a release tarball produces a usable wheel.
+churn ~3 MB of binary diff) while preserving the reviewable
+artifacts as a record of API change. The Publish ipyniivue workflow runs
+codegen, then builds the wheel and sdist with `widget.js` inside. The
+notebooks' Colab cells pin the version: update them with it.
 
 ## Commands
 
 ```bash
 bunx nx codegen ipyniivue          # Regenerate api.generated.json + Python + JS
-bunx nx lint ipyniivue             # Biome (scripts/) + ruff (src, scripts, examples)
-bunx nx format ipyniivue           # Auto-fix Biome + ruff formatting
+bunx nx lint ipyniivue             # Biome (scripts/, tests/) + ruff (src, scripts, examples)
+bunx nx run ipyniivue:format       # Auto-fix Biome + ruff formatting
 bunx nx typecheck ipyniivue        # tsc --noEmit on scripts/, mypy on src/
-bunx nx test ipyniivue             # pytest against tests/
+bunx nx test ipyniivue             # bun test + pytest against tests/
 bunx nx build ipyniivue            # hatchling wheel + sdist into dist/
+bunx nx e2e ipyniivue              # Renders widget.js in Chromium
 bunx nx smoke ipyniivue            # Python-only nbconvert; verifies imports
                                    # and Python construction don't raise.
                                    # Does NOT validate browser rendering or

@@ -22,7 +22,8 @@ import asyncio
 import base64
 import itertools
 import pathlib
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import traitlets
@@ -52,7 +53,19 @@ class NiiVue(_GeneratedNiiVue):
     # No CSS yet; anywidget treats _css as optional.
     _subscribed_events = traitlets.List(traitlets.Unicode(), default_value=[]).tag(sync=True)
 
+    # Tells viewers apart in the browser; see STATE in the JS template.
+    _viewer_id = traitlets.Unicode().tag(sync=True)
+    height = traitlets.Int(600, min=1).tag(sync=True)
+    """Height of the viewer in pixels. The width follows the notebook."""
+
+    @traitlets.default("_viewer_id")
+    def _default_viewer_id(self) -> str:
+        return uuid.uuid4().hex
+
     def __init__(self, **kwargs: Any) -> None:
+        unknown = [name for name in kwargs if not self.has_trait(name)]
+        if unknown:
+            raise TypeError(f"NiiVue() got unexpected arguments: {', '.join(unknown)}")
         super().__init__(**kwargs)
         self._event_callbacks: dict[str, list[Callable[[Any], None]]] = {}
         # Request/response infrastructure for value-returning methods.
@@ -68,15 +81,26 @@ class NiiVue(_GeneratedNiiVue):
         # reference on the instance to be safe.
 
         def _outbox_handler(change: Any) -> None:
-            new = change.get("new") if isinstance(change, dict) else None
-            if not isinstance(new, dict):
-                return
-            body = new.get("body")
-            if isinstance(body, dict):
-                self._dispatch_message(body)
+            for item in change["new"]:
+                if item["seq"] > self._msg_outbox_ack:
+                    # Before the callback, which may send and so re-enter.
+                    self._msg_outbox_ack = item["seq"]
+                    self._dispatch_message(item["body"])
 
         self._outbox_handler = _outbox_handler  # strong ref
         self.observe(_outbox_handler, names=["_msg_outbox"])
+
+        # Colab polls for commands it dropped. Once each: they can be large.
+        resent = 0
+
+        def _poll_handler(_widget: Any, content: Any, _buffers: Any) -> None:
+            nonlocal resent
+            last = self._msg_inbox[-1]["seq"] if self._msg_inbox else 0
+            if isinstance(content, dict) and last > max(content.get("inbox_seen", last), resent):
+                resent = last
+                self.send_state("_msg_inbox")
+
+        self.on_msg(_poll_handler)
 
         # Inbox pruning: JS bumps `_msg_inbox_ack` after each drain pass;
         # we trim acknowledged items so a session's worth of base64
@@ -190,35 +214,36 @@ class NiiVue(_GeneratedNiiVue):
         else:
             await asyncio.wait_for(coro, timeout=timeout)
 
-    # Pythonic helpers for non-traitlet properties
-    #
-    # The codegen walker skips seven NVControlBase properties because
-    # their TS types are non-serializable JS handles:
-    #
-    #   volumes: NVImage[]               - use add_volume_from_url(),
-    #                                       load_volumes(), remove_volume(),
-    #                                       remove_all_volumes(), set_volume()
-    #   meshes: NVMesh[]                 - use add_mesh_from_url(),
-    #                                       load_meshes(), remove_mesh(),
-    #                                       remove_all_meshes(), set_mesh()
-    #   drawingVolume: NVImage           - use load_drawing(),
-    #                                       create_empty_drawing(),
-    #                                       close_drawing(), draw_undo()
-    #   annotations: VectorAnnotation[]  - use add_annotation(),
-    #                                       remove_annotation(),
-    #                                       clear_annotations(),
-    #                                       get_annotations_json()
-    #   annotationStyle: AnnotationStyle - set fields individually via the
-    #                                       `annotation_*` reactive
-    #                                       properties (e.g.
-    #                                       annotation_brush_radius)
-    #   customLayout: CustomLayoutTile[] - use set_custom_layout(),
-    #                                       clear_custom_layout()
-    #   volumeTransform: Record<...>     - use register_volume_transform()
-    #                                       and apply_volume_transform()
-    #
-    # All of these flow through the auto-generated command methods;
-    # this section adds only the Pythonic conveniences that wrap them.
+    # Pythonic helpers. CLAUDE.md lists the methods that stand in for
+    # properties holding JS objects (volumes, meshes, annotations, ...).
+
+    def broadcast_to(
+        self,
+        targets: NiiVue | Iterable[NiiVue] = (),
+        opts: dict[str, bool] | None = None,
+    ) -> None:
+        """Make other viewers follow this one.
+
+        Linking works between viewers displayed in the same page. To link
+        both ways, call it on each viewer.
+
+        Parameters
+        ----------
+        targets : NiiVue or iterable of NiiVue, optional
+            Viewers to drive. Omit to stop driving any.
+        opts : dict, optional
+            What to share, such as ``{"2d": True, "3d": True}``. NiiVue's
+            default shares the 2D position, the 3D view and clip planes.
+
+        Examples
+        --------
+        >>> left.broadcast_to(right)
+        >>> left.broadcast_to()  # unlink
+        """
+        if isinstance(targets, NiiVue):
+            targets = [targets]
+        ids = [target._viewer_id for target in targets]
+        self.send({"cmd": "broadcastTo", "args": [ids] if opts is None else [ids, opts]})
 
     def add_volume_from_url(self, url: str, **opts: Any) -> None:
         """Load one volume from a URL.
@@ -241,7 +266,7 @@ class NiiVue(_GeneratedNiiVue):
         Examples
         --------
         >>> nv.add_volume_from_url(
-        ...     "https://niivue.github.io/niivue-demo-images/mni152.nii.gz",
+        ...     "https://data.niivue.com/mni152.nii.gz",
         ...     cal_min=30, cal_max=80, colormap="gray",
         ... )
         """
@@ -376,14 +401,14 @@ class NiiVue(_GeneratedNiiVue):
         ------
         ImportError
             If nibabel is not installed. Install with
-            ``pip install ipyniivue[examples]``.
+            ``pip install ipyniivue[arrays]``.
         """
         try:
             import nibabel as nib
         except ImportError as exc:  # pragma: no cover
             msg = (
-                "add_volume_from_array requires nibabel and numpy. "
-                "Install with: pip install ipyniivue[examples]"
+                "add_volume_from_array requires nibabel. "
+                "Install with: pip install ipyniivue[arrays]"
             )
             raise ImportError(msg) from exc
 

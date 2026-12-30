@@ -1,0 +1,84 @@
+name: Publish ipyniivue
+
+# Builds the ipyniivue wheel and sdist, checks them, and on request uploads
+# those exact files to PyPI by trusted publishing. The version comes from
+# packages/ipyniivue/pyproject.toml. `nx release` and the npm workflows leave
+# this Python package alone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload to PyPI after approval. Leave unchecked to build and check only."
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-ipyniivue
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-bun
+
+      # Before pixi, whose editable install needs widget.js.
+      - name: Codegen
+        run: |
+          bunx nx run ipyniivue:codegen
+          git diff --exit-code
+
+      - uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          manifest-path: packages/ipyniivue/pyproject.toml
+          environments: dev
+
+      - name: Lint, typecheck, test and build
+        run: |
+          bunx nx run-many -p ipyniivue -t lint typecheck test
+          bunx nx run ipyniivue:build
+
+      - name: Render the widget in Chromium
+        run: |
+          (cd packages/ipyniivue && bunx playwright install --only-shell chromium)
+          bunx nx e2e ipyniivue
+
+      # The wheel must hold the widget.js tested above, and install alone.
+      - name: Check the packages
+        working-directory: packages/ipyniivue/dist
+        run: |
+          pipx run twine check --strict *
+          unzip -p ./*.whl ipyniivue/static/widget.js | cmp - ../src/ipyniivue/static/widget.js
+          for package in *.whl *.tar.gz; do
+            python3 -m venv "$RUNNER_TEMP/$package"
+            "$RUNNER_TEMP/$package/bin/pip" install -q "./$package"
+            (cd "$RUNNER_TEMP" && "$package/bin/python" -c 'import ipyniivue as i; i.NiiVue(height=300); print(i.__version__)')
+          done
+          { echo "Commit $GITHUB_SHA"; echo '```'; sha256sum *; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipyniivue-dist
+          path: packages/ipyniivue/dist
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment: pypi # a reviewer approves the files built above
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipyniivue-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

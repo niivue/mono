@@ -46,7 +46,7 @@ viewers inside large analysis suites and data platforms.
 - [Galaxy](https://github.com/galaxyproject/galaxy) web platform for research that embeds [NiiVue](https://github.com/galaxyproject/galaxy/pull/19995)
 - [huggingface](https://github.com/huggingface/datasets/pull/7885) dataset previews with NiiVue
 - [The Insight Journal](https://insight-journal.org/) interactive illustrations embedded in articles
-- [ipyniivue](https://github.com/niivue/ipyniivue) NiiVue for Jupyter notebooks, including [py.cafe](https://py.cafe/kolibril13/niivue-neuroimaging-with-python)
+- [ipyniivue](https://niivue.com/docs/packages/ipyniivue/) NiiVue for Jupyter notebooks, including [py.cafe](https://py.cafe/kolibril13/niivue-neuroimaging-with-python)
 - [JetBrains NiiVue viewer](https://plugins.jetbrains.com/plugin/32824-niivue-viewer) plugin for IntelliJ IDEs ([source](https://github.com/felixstieglitz/niivue-jetbrains))
 - [JHUdemo](https://josephreggy23-coder.github.io/JHUdemo/) CT scan and per-voxel segmentation viewer for JHU BodyMaps ([source](https://github.com/josephreggy23-coder/JHUdemo))
 - [LAMBADA (OpenBrainAtlas)](https://lambada.icm-institute.org/) [atlas](https://lambada.icm-institute.org/atlases/5) of the developing postnatal mouse brain from the Paris Brain Institute

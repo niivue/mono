@@ -35,6 +35,8 @@ test('paqdAtlasesMergeOnTheBaseGrid', async () => {
   expect(Array.from(single?.paqdData ?? [])).toEqual([
     0, 0, 0, 0, 211, 0, 80, 0, 210, 211, 120, 99, 210, 211, 70, 60,
   ])
+  const frame1 = { ...atlasB, img: Uint8Array.from([...a, ...b]), frame4D: 1 }
+  expect(preparePaqdOverlayData(base, [frame1], dims)).toEqual(single)
   const merged = preparePaqdOverlayData(base, [atlasA, atlasB], dims)
   expect(Array.from(merged?.paqdData ?? [])).toEqual([
     1, 2, 200, 9, 4, 0, 80, 0, 3, 4, 120, 99, 1, 3, 90, 70,

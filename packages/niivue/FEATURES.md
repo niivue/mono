@@ -283,6 +283,7 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 | `isLegendToggleEnabled` | Prop | Legend colour-box click hides/shows a volume label (`hiddenLabels`); hidden labels show as a colour outline; name click still moves the crosshair; off by default |
 | `moveCrosshairInVox(di, dj, dk)` | Method | Keyboard/button navigation |
 | `getCrosshairPos()` / `setCrosshairPos([x,y,z])` | Method | |
+| `sampleVolumes(mm?)` / `sampleMeshes(mm?)` | Method | Values and labels at a point (default: the crosshair) |
 | `vox2frac([i,j,k])` | Method | |
 | `vox2mm([i,j,k], volumeIndex?)` | Method | RAS voxel to world mm; base volume by default, `null` without that volume |
 | `mm2vox([x,y,z], volumeIndex?)` | Method | World mm to a fractional RAS voxel; base volume by default, `null` without that volume |

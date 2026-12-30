@@ -31,7 +31,12 @@ export function volumeLabelCentroid(
   if (!volume.img) return undefined
   return memoized(
     volume.img,
-    [volume.colormapLabel, volume.matRAS, volume._dataVersion ?? 0],
+    [
+      volume.colormapLabel,
+      volume.matRAS,
+      volume._dataVersion ?? 0,
+      volume.frame4D,
+    ],
     () => computeVolumeLabelCentroids(volume),
   )[label]
 }
@@ -45,7 +50,12 @@ export function meshLabelCentroid(
   if (!positions) return undefined
   return memoized(
     layer.values,
-    [positions, layer.colormapLabel, mesh._positionsVersion ?? 0],
+    [
+      positions,
+      layer.colormapLabel,
+      mesh._positionsVersion ?? 0,
+      layer.frame4D,
+    ],
     () => computeMeshLabelCentroids(positions, layer),
   )[label]
 }
@@ -64,8 +74,10 @@ export function computeMeshLabelCentroids(
   )
   const acc = new Float64Array(nLabel * 4)
   const values = layer.values
-  for (let i = 0; i < positions.length / 3; i++) {
-    const k = Math.round(values[i]) - lutMin
+  const nVert = positions.length / 3
+  const frameStart = (layer.frame4D ?? 0) * nVert
+  for (let i = 0; i < nVert; i++) {
+    const k = Math.round(values[frameStart + i]) - lutMin
     // Negated so a NaN value is skipped too.
     if (!(k >= 0 && k < nLabel)) continue
     acc[k * 4] += positions[i * 3]

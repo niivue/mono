@@ -155,7 +155,8 @@ The full list, with every detail field, is in
 [Events](/reference/events/).
 Callback options from NiiVue 0.x such as `onLocationChange` are gone; use the
 events instead. There is no separate `intensityChange` event: read the
-values from `locationChange`.
+values from `locationChange`. To read a point without moving the crosshair,
+call `nv.sampleVolumes([x, y, z])` or `nv.sampleMeshes([x, y, z])`, in world mm.
 
 ## See also
 

@@ -47,6 +47,15 @@ export const EXTRA_SCHEMAS = {
       'A voxel of the base volume, [i, j, k]: says where it is in mm and on the canvas.',
     ).optional(),
   },
+  sample_point: {
+    ...TAB_ARG,
+    mm: triple(
+      'The point, in world mm; the crosshair without mm or vox.',
+    ).optional(),
+    vox: triple(
+      'The point as a voxel of the base volume, [i, j, k], instead of mm.',
+    ).optional(),
+  },
   pick_point: {
     ...TAB_ARG,
     canvas: z
@@ -258,6 +267,18 @@ export function registerExtraTools(
       'it and where that is in the volume; a point in mm or a voxel says where it lands ' +
       'on the canvas.',
     inputSchema: EXTRA_SCHEMAS.map_point,
+    readOnly: true,
+  })
+
+  registerSimple(server, context, 'sample_point', {
+    title: 'Read the values at a point',
+    description:
+      'Reads what is at a point without moving the crosshair. `volumes`: the calibrated value at ' +
+      'the nearest voxel of each (null outside its grid or not in memory), with the region ' +
+      '`label` for an atlas; approximate = read from a coarser level. `meshes`: the nearest ' +
+      'vertex of each surface and its layer values. Check distanceMM: a far surface answers ' +
+      'too, and on a folded cortex the vertex can lie across a sulcus.',
+    inputSchema: EXTRA_SCHEMAS.sample_point,
     readOnly: true,
   })
 

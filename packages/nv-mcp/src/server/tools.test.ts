@@ -201,6 +201,7 @@ describe('core tool schemas', () => {
       'capabilities',
       'list_meshes',
       'map_point',
+      'sample_point',
       'sample_slide',
     ])
       expect([name, byName[name].annotations?.readOnlyHint]).toEqual([
@@ -571,7 +572,11 @@ describe('core tools over the bridge', () => {
     })
     expect(content[0].text).toMatch(/^12×8 pixels\./)
     // The picture is not in the text as well.
-    expect(json(shot)).toEqual({ width: 12, height: 8 })
+    expect(json(shot)).toEqual({
+      width: 12,
+      height: 8,
+      tab: { id: 't1', title: 'one' },
+    })
   })
 
   it('lists tabs, lets one be chosen, and refuses an unknown id in words', async () => {
@@ -617,6 +622,7 @@ describe('core tools over the bridge', () => {
       method: 'go_to_region',
       params: { region: 'Insula_L' },
       description: 'somewhere',
+      tab: { id: 't2', title: 'two' },
     })
     const where = await client.callTool({
       name: 'where_am_i',
@@ -715,6 +721,17 @@ describe('core tools over the bridge', () => {
     expect(
       text(await client.callTool({ name: 'list_regions', arguments: {} })),
     ).not.toMatch(/^Note/)
+  })
+
+  it('names the tab above a list', async () => {
+    const bridge = new Bridge()
+    tab(bridge, 't1', 'one', () => ['Insula_L'])
+    const client = await connect(bridge)
+    const listed = await client.callTool({
+      name: 'list_regions',
+      arguments: {},
+    })
+    expect(text(listed)).toMatch(/^Tab t1 "one"\.\n\[/)
   })
 
   it('lets an extension add tools over the same context', async () => {

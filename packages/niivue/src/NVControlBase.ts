@@ -39,6 +39,7 @@ import {
   resetDragState,
 } from '@/control/interactions'
 import { buildLocationMessage } from '@/control/locationTracking'
+import { sampleMeshes, sampleVolumes } from '@/control/sampling'
 import type {
   ReinitializeOptions,
   ViewLifecycle,
@@ -171,7 +172,9 @@ import type {
   MeshLayerFromUrlOptions,
   MeshUpdate,
   NiiVueLocationSlide,
+  NiiVueMeshSample,
   NiiVueOptions,
+  NiiVueVolumeSample,
   NVBounds,
   NVConnectomeOptions,
   NVFontData,
@@ -6924,6 +6927,25 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
+   * Every volume's value at a point in world mm (default: the crosshair), the
+   * base first. Reads only what is in memory; moves nothing and fires no event.
+   * @example nv1.sampleVolumes([-22, -18, -16])[0].value
+   */
+  sampleVolumes(mm = this.getCrosshairPos()): NiiVueVolumeSample[] {
+    return sampleVolumes(this.volumes, mm)
+  }
+
+  /**
+   * The vertex nearest a point in world mm (default: the crosshair) on each
+   * triangulated mesh, with its layers' values. Check `distanceMM`: a far
+   * surface still has a nearest vertex, and on a folded cortex it can lie
+   * across a sulcus. Scans every vertex, so not for pointer handlers.
+   */
+  sampleMeshes(mm = this.getCrosshairPos()): NiiVueMeshSample[] {
+    return sampleMeshes(this.meshes, mm)
+  }
+
+  /**
    * Move the crosshair to a point given in **RAS world millimetres**
    * (x = right, y = anterior, z = superior), not a scene fraction. The point
    * is converted to the scene-fraction {@link crosshairPos} and clamped to the
@@ -8953,7 +8975,6 @@ export default class NiiVue extends EventTarget {
   ): void {
     this.model.drawingVolume = dv
     this._clearDrawUndo()
-    this.model.draw.isEnabled = true
     this._drawLut = null
     // Seed the undo base so the first snapshot encodes only what is edited.
     // A new drawing is empty; a loaded one pays its encode here, not at
@@ -8990,6 +9011,7 @@ export default class NiiVue extends EventTarget {
       log.warn('createEmptyDrawing: background volume has no dimsRAS')
       return
     }
+    this.model.draw.isEnabled = true
     this._installDrawing(createDrawingVolume(volumes[0]), 'create', {
       emitFirst: true,
     })
@@ -9515,6 +9537,7 @@ export default class NiiVue extends EventTarget {
       }
       const dv = createDrawingVolume(back)
       dv.img = drawImg
+      this.model.draw.isEnabled = true
       this._installDrawing(dv, 'load')
       return true
     } catch (err) {
@@ -10402,7 +10425,10 @@ export default class NiiVue extends EventTarget {
     const { volumes, rest, meshes, errors, atStart, fill } = prepared
     // It would write its own camera over the document's.
     this._animation?.stop('superseded')
+    // closeDrawing turns this off, but the fill policy and `change` events need it.
+    const wasDrawEnabled = this.model.draw.isEnabled
     this.closeDrawing()
+    this.model.draw.isEnabled = wasDrawEnabled
     // A slide plane set since the load began wins over the document's.
     let slideGen = atStart.slideGen
     if (slideGen === this._slidePlaneGen || !this._slidePlane) {

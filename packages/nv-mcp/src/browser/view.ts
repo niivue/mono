@@ -548,6 +548,10 @@ export interface View {
   getCrosshairPos(): Triple
   /** RAS voxel indices to world millimetres; null with no volume. */
   vox2mm?(vox: Triple): Triple | null
+  /** Every volume's value at a point in mm. */
+  sampleVolumes?(mm: [number, number, number]): ReadonlyArray<object>
+  /** The nearest vertex of every triangulated mesh to a point in mm. */
+  sampleMeshes?(mm: [number, number, number]): ReadonlyArray<object>
   getClipPlaneDepthAziElev(index: number): [number, number, number]
   setClipPlane(plane: number[]): void
   /** Replaces every volume on show with these. */

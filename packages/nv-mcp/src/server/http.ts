@@ -176,7 +176,7 @@ export function startServer(options: ServerOptions = {}): RunningServer {
           : ['  none']
         return new Response(
           `${name} MCP server\nmcp endpoint: ${running.url}\napp socket: ${running.appUrl}\n` +
-            `tabs (* answers):\n${lines.join('\n')}\n`,
+            `tabs (* answers a call that names no tab):\n${lines.join('\n')}\n`,
           { headers: { 'content-type': 'text/plain' } },
         )
       }

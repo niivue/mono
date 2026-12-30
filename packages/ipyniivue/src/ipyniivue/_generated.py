@@ -2053,6 +2053,38 @@ and its volumes alive."""
         """
         self.send({"cmd": "rotate2D", "args": _make_args(quarter_turns)})
 
+    async def sample_meshes(self, mm: Any = _UNSET) -> Any:
+        """The vertex nearest a point in world mm (default: the crosshair) on each triangulated mesh, with its layers' values.
+
+        Check `distanceMM`: a far
+        surface still has a nearest vertex, and on a folded cortex it can lie
+        across a sulcus. Scans every vertex, so not for pointer handlers.
+
+        Parameters
+        ----------
+        mm : [number, number, number]
+
+        Returns
+        -------
+        NiiVueMeshSample[]
+        """
+        return await self._request("sampleMeshes", _make_args(mm))
+
+    async def sample_volumes(self, mm: Any = _UNSET) -> Any:
+        """Every volume's value at a point in world mm (default: the crosshair), the base first.
+
+        Reads only what is in memory; moves nothing and fires no event.
+
+        Parameters
+        ----------
+        mm : [number, number, number]
+
+        Returns
+        -------
+        NiiVueVolumeSample[]
+        """
+        return await self._request("sampleVolumes", _make_args(mm))
+
     async def save_bitmap(self, filename: Any = _UNSET, quality: Any = _UNSET) -> Any:
         return await self._request("saveBitmap", _make_args(filename, quality))
 

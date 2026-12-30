@@ -2212,6 +2212,51 @@ export type NiiVueLocationValue = {
   approximate?: boolean
 }
 
+/** A volume at a point, from `sampleVolumes`. */
+export type NiiVueVolumeSample = {
+  /** Index in `nv.volumes`: 0 is the base. */
+  index: number
+  id: string
+  name: string
+  /** The 4D frame shown, from 0. */
+  frame: number
+  /** The nearest voxel of this volume's own grid, in RAS order; can lie outside it. */
+  vox: [number, number, number]
+  /**
+   * Calibrated intensity (luminance for colour, so not meaningful for a PAQD
+   * atlas: read `label`); null outside the grid, not in memory or not finite.
+   */
+  value: number | null
+  /** The region's name, for an atlas with a label table. */
+  label?: string
+  /** Set when the point is outside this volume's grid. */
+  outside?: true
+  /** Set when `value` comes from a coarser level of a streamed volume. */
+  approximate?: true
+}
+
+/** The vertex of a triangulated mesh nearest a point, from `sampleMeshes`. */
+export type NiiVueMeshSample = {
+  /** Index in `nv.meshes`. */
+  index: number
+  name?: string
+  vertex: number
+  /** Where the vertex is, in world mm. */
+  position: [number, number, number]
+  /** Straight-line distance from the point to the vertex, however far. */
+  distanceMM: number
+  /** Each layer's stored value there, before thresholds and colours. */
+  layers: {
+    index: number
+    name?: string
+    /** The layer's frame shown, from 0. */
+    frame: number
+    value: number | null
+    /** The region's name, for a layer with a label table. */
+    label?: string
+  }[]
+}
+
 export type NiiVueLocation = {
   /** World position in mm; `string` shows it in the background's own unit. */
   mm: number[]

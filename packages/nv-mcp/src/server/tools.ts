@@ -852,7 +852,6 @@ export function registerCoreTools(
       'and the description a listener would hear.',
     inputSchema: CORE_SCHEMAS.where_am_i,
     readOnly: true,
-    withTab: true,
   })
 
   registerSimple(server, context, 'list_regions', {

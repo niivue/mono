@@ -66,7 +66,7 @@ bun add @niivue/nv-mcp@next @niivue/niivue@next
   </TabItem>
 </Tabs>
 
-Whichever package manager you use, the server runs under Bun.
+Whichever package manager you use, `startServer` runs under Bun.
 
 ## Your first agent-ready page
 
@@ -147,8 +147,9 @@ they cannot:
   the slices, boxes on the 3D render, and text labels pinned to regions or
   points if your page draws them.
 - **Measure and edit.** Statistics of a volume, over the whole image or
-  inside a mask or the drawing, and its histogram. It can also run NiiVue's
-  volume transforms or write new voxel values.
+  inside a mask or the drawing, and its histogram. It can read the
+  value and region name at any point, in every volume and at the nearest
+  vertex of each surface. It can run NiiVue's volume transforms or write new voxel values.
 - **Build a control panel.** Buttons, sliders, menus and other controls on
   the canvas, tied to settings, images or actions your page offers. The
   page has to host them.
@@ -161,8 +162,9 @@ An agent cannot open a file on your computer from its path. Instead it can
 put an "Open file" button on the canvas for you to click, if your page
 offers an action that opens files.
 
-If you have the page open in several tabs, the agent can list them and
-pick the one to work in. It can also give you a link that opens the page
+If you have the page open in several tabs, the agent has to say which one
+it means: it can list them and pick one, and every answer says which tab
+gave it. It can also give you a link that opens the page
 in a new tab with an id of its own, and keep talking to that tab.
 
 ## Where to go next

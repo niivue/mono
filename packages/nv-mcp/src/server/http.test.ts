@@ -78,6 +78,7 @@ const CORE_TOOLS = [
   'load_data',
   'set_viewport',
   'map_point',
+  'sample_point',
   'pick_point',
   'set_slide',
   'sample_slide',
@@ -409,16 +410,24 @@ describe('the server, end to end', () => {
     expect(json(shot)).not.toHaveProperty('data')
 
     expect(text(await call('set_light', { on: true }))).toMatch(/^Light on\./)
-    expect(json(await call('set_light', { on: true }))).toEqual({ light: true })
+    expect(json(await call('set_light', { on: true }))).toEqual({
+      light: true,
+      tab: { id: 't1', title: 'first tab' },
+    })
     expect(json(await call('where_am_i'))).toMatchObject({ light: true })
   }, 20000)
 
   it('asks which tab when two are open, then drives the chosen one', async () => {
     await openPage('t2', 'second tab')
-    // The first tab answered last, so it keeps answering.
-    expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't1' } })
+    // That the first tab answered before does not make it the one meant.
+    const unnamed = await call('set_light', { on: false })
+    expect(unnamed.isError).toBe(true)
+    expect(text(unnamed)).toMatch(/2 tabs are connected and none is chosen/)
+    expect(json(await call('where_am_i', { tab: 't1' }))).toMatchObject({
+      light: true,
+    })
     expect(await tabs()).toMatchObject([
-      { id: 't1', bound: true },
+      { id: 't1', bound: false },
       { id: 't2', bound: false },
     ])
 
@@ -510,11 +519,19 @@ describe('the server, end to end', () => {
   })
 
   it('re-binds a reloaded tab by id and reports the reset once', async () => {
+    // Named, as the tabs closed above may still be reloading.
     await openPage('t3', 'third tab')
-    await call('load_volume', { url: 'https://example.test/mni152.nii.gz' })
-    await call('go_to_region', { region: 'Precentral_L', plane: 'superior' })
-    await call('set_light', { on: true })
-    expect(json(await call('where_am_i'))).toMatchObject({
+    await call('load_volume', {
+      tab: 't3',
+      url: 'https://example.test/mni152.nii.gz',
+    })
+    await call('go_to_region', {
+      tab: 't3',
+      region: 'Precentral_L',
+      plane: 'superior',
+    })
+    await call('set_light', { tab: 't3', on: true })
+    expect(json(await call('where_am_i', { tab: 't3' }))).toMatchObject({
       crosshair: { mm: mm(-40, -6, 50) },
       light: true,
     })
@@ -523,7 +540,7 @@ describe('the server, end to end', () => {
     await closePage('t3')
     await openPage('t3', 'third tab')
 
-    const after = await call('where_am_i')
+    const after = await call('where_am_i', { tab: 't3' })
     expect(after.isError).toBeUndefined()
     expect(text(after)).toMatch(
       /^Note: the tab "third tab" reloaded at .* so its scene started over\. Changed: volume was mni152\.nii\.gz, now unset; crosshair was \[-40, -6, 50\] mm, now unset; plane was superior, now unset; light was true, now false\./,
@@ -536,13 +553,15 @@ describe('the server, end to end', () => {
         after: { volume: null },
       },
     })
-    expect(text(await call('where_am_i'))).not.toMatch(/^Note/)
+    expect(text(await call('where_am_i', { tab: 't3' }))).not.toMatch(/^Note/)
     await closePage('t3')
   }, 20000)
 
-  it('gives a duplicated tab its own id and keeps the original answering', async () => {
+  it('gives a duplicated tab its own id and lists both', async () => {
     await openPage('t4', 'fourth tab')
-    expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't4' } })
+    expect(json(await call('where_am_i', { tab: 't4' }))).toMatchObject({
+      tab: { id: 't4' },
+    })
     // A duplicate: a fresh page whose copied sessionStorage says t4.
     const copy = fakePage({ url: server.appUrl, id: 't4', title: 'fourth tab' })
     await until('the copy to be welcomed', async () =>
@@ -550,10 +569,9 @@ describe('the server, end to end', () => {
     )
     expect(copy.client.id).toBe('t4-2')
     expect(await tabs()).toMatchObject([
-      { id: 't4', title: 'fourth tab', bound: true },
+      { id: 't4', title: 'fourth tab', bound: false },
       { id: 't4-2', title: 'fourth tab', bound: false },
     ])
-    expect(json(await call('where_am_i'))).toMatchObject({ tab: { id: 't4' } })
     await call('use_tab', { id: 't4-2' })
     const answer = await call('where_am_i')
     expect(text(answer)).not.toMatch(/^Note/)

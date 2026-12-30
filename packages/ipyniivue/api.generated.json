@@ -4016,6 +4016,40 @@
       "returnsDoc": null
     },
     {
+      "jsName": "sampleMeshes",
+      "pyName": "sample_meshes",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "mm",
+          "tsType": "[number, number, number]",
+          "optional": true,
+          "doc": null
+        }
+      ],
+      "returns": "NiiVueMeshSample[]",
+      "doc": "The vertex nearest a point in world mm (default: the crosshair) on each\ntriangulated mesh, with its layers' values. Check `distanceMM`: a far\nsurface still has a nearest vertex, and on a folded cortex it can lie\nacross a sulcus. Scans every vertex, so not for pointer handlers.",
+      "returnsDoc": null
+    },
+    {
+      "jsName": "sampleVolumes",
+      "pyName": "sample_volumes",
+      "isAsync": false,
+      "returnsValue": true,
+      "params": [
+        {
+          "name": "mm",
+          "tsType": "[number, number, number]",
+          "optional": true,
+          "doc": null
+        }
+      ],
+      "returns": "NiiVueVolumeSample[]",
+      "doc": "Every volume's value at a point in world mm (default: the crosshair), the\nbase first. Reads only what is in memory; moves nothing and fires no event.",
+      "returnsDoc": null
+    },
+    {
       "jsName": "saveBitmap",
       "pyName": "save_bitmap",
       "isAsync": true,

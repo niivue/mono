@@ -3,7 +3,8 @@
  *
  * A `ToolContext` is what a tool handler has to work with: the bridge, and
  * `answer`, which puts a call to a page and shapes the reply. The reply is
- * a line to say and then the details as JSON, and when the answering tab
+ * a line to say and then the details as JSON, with the `tab` that answered
+ * (in the line when the result is a list). When the answering tab
  * has reloaded since the last call the line says so first, with what the
  * scene was showing before, so an agent does not read a fresh scene as
  * the one it left. `TAB_ARG` is the argument that names the tab a call
@@ -38,7 +39,7 @@ export const TAB_ARG = {
     .optional()
     .describe(
       'The id of the tab to ask, from list_tabs or new_tab. Without it, the tab chosen with ' +
-        'use_tab answers, or the only one, or the one that answered last.',
+        'use_tab answers, or the only one; with several and none chosen the call fails.',
     ),
 }
 
@@ -67,8 +68,6 @@ export interface ReplyShape {
   lead?: (result: unknown, tab: TabInfo) => string | undefined
   /** The picture in the result; the result's `data` and `mimeType` then stay out of the text. */
   image?: (result: unknown) => { data: string; mimeType: string } | undefined
-  /** Put the answering tab into the JSON. */
-  withTab?: boolean
 }
 
 export interface AnswerOptions extends ReplyShape {
@@ -111,18 +110,16 @@ export function toolContext(
         )
         const lines: string[] = []
         if (reloaded) lines.push(reloadNotice(tab, reloaded))
-        const lead = options.lead?.(result, tab)
-        if (lead) lines.push(lead)
         let payload = result
-        if (isRecord(result) && (options.withTab || reloaded)) {
+        if (isRecord(result))
           payload = {
-            ...(options.withTab
-              ? { tab: { id: tab.id, title: tab.title } }
-              : {}),
             ...result,
+            tab: { id: tab.id, title: tab.title },
             ...(reloaded ? { reloaded } : {}),
           }
-        }
+        else lines.push(`Tab ${tab.id} "${tab.title}".`)
+        const lead = options.lead?.(result, tab)
+        if (lead) lines.push(lead)
         // The picture goes once, as an image block: with it in the text
         // too, a reply would be twice the size and the JSON unreadable.
         const image = options.image?.(result)

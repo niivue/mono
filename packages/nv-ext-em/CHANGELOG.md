@@ -1,3 +1,17 @@
+## 1.0.0-rc.372 (2026-12-30)
+
+### Features
+
+- **niivue:** hold all calibrated geometry in mm ([#1106](https://github.com/niivue/mono/pull/1106))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.372
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.371 (2026-12-29)
 
 ### Updated Dependencies

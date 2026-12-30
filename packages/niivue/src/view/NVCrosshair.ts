@@ -76,7 +76,7 @@ export function calculateCrosshairSegments(
   const center = vec3.create()
   const lo = vec3.create()
   const hi = vec3.create()
-  // The gap is in world units: uncapped, the default hides every arm on a
+  // The gap is in mm: uncapped, the default hides every arm on a
   // volume smaller than it, such as a protein map.
   const span = Math.max(
     ...[0, 1, 2].map((i) => Math.abs(extentsMax[i] - extentsMin[i])),

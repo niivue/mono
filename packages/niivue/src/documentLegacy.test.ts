@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
 import { convertLegacyDocument, type LegacyDocument } from './documentLegacy'
-import { NVD_DOCUMENT_VERSION } from './NVConstants'
 
 const LEGACY: LegacyDocument = {
   sceneData: {
@@ -44,7 +43,7 @@ describe('convertLegacyDocument', () => {
   )
 
   test('stamps the current version + created', () => {
-    expect(doc.version).toBe(NVD_DOCUMENT_VERSION)
+    expect(doc.version).toBe(11)
     expect(doc.created).toBe('2026-07-08T00:00:00Z')
   })
 

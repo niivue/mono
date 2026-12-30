@@ -130,7 +130,9 @@ const surface = await niimath
   .mesh({ i: 0.0005, l: 0, r: 0.25 })
   .run('surface.mz3')
 
-await nv.loadMeshes([{ url: surface, sliceShaderType: 'crosscut2' }])
+await nv.loadMeshes([
+  { url: surface, spatialUnit: 'um', sliceShaderType: 'crosscut2' },
+])
 ```
 
 `i` is the density to draw at; each EMDB entry lists its authors' choice.

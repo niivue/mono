@@ -47,8 +47,11 @@ import * as zarr from '@niivue/zarrita-rs/inline'
 // two crosshairs -- the bookkeeping that `A_child = A_parent .
 // translate(voxelOrigin)` does for free on the NIfTI side.
 
-// NIfTI spatial code 3 is micrometres; a store in mm or larger reaches core in mm.
-const unitLabel = () => (((heart?.base.xyztUnits ?? 0) & 7) === 3 ? 'um' : 'mm')
+// NIfTI spatial code 3 is micrometres; a store in mm or larger is given in mm.
+const isMicrons = () => ((heart?.base.xyztUnits ?? 0) & 7) === 3
+const unitLabel = () => (isMicrons() ? 'um' : 'mm')
+// World positions are in mm: shown in the store's own unit.
+const fmtPos = (mm) => fmt3(isMicrons() ? mm.map((v) => v * 1000) : mm)
 
 // Human Organ Atlas (HiP-CT) whole human heart at 7.013 um, in a public GCS
 // bucket: seven levels, 91x93x123 up to 5787x5943x7865 (270 Gvoxel / 541 GB).
@@ -591,7 +594,7 @@ function reportParent() {
   const drawn = plan?.chunks[0]?.sourceLevel ?? 0
   const unit = unitLabel()
   const lines = [
-    `<span class="k">crosshair  </span> ${fmt3(mm)} ${unit}`,
+    `<span class="k">crosshair  </span> ${fmtPos(mm)} ${unit}`,
     `<span class="k">common grid</span> ${common.join(' x ')} vox @ ${(levels[0]?.spacing ?? [0]).map((s) => s.toFixed(3)).join(' x ')} ${unit}   (level 0)`,
     `<span class="k">lattice    </span> ${latticeLine(plan, drawn)}   explode ${isExploded() ? `${explodeScale().toFixed(2)}x` : 'off'}`,
   ]
@@ -630,8 +633,8 @@ function reportBlock() {
       ? ds.translation.map((t, i) => t / (ds.scale[i] || 1))
       : null
   blockOut.innerHTML = [
-    `<span class="k">crosshair  </span> ${fmt3(mm)} ${unitLabel()}  <span class="k">crop-local</span>`,
-    `<span class="k">  + offset </span> ${fmt3(parentMM)} ${unitLabel()}  <span class="hi">= the parent's position</span>`,
+    `<span class="k">crosshair  </span> ${fmtPos(mm)} ${unitLabel()}  <span class="k">crop-local</span>`,
+    `<span class="k">  + offset </span> ${fmtPos(parentMM)} ${unitLabel()}  <span class="hi">= the parent's position</span>`,
     `<span class="k">crop box   </span> origin ${fmtVox(crop.cropOrigin)}  dims ${crop.cropDims.join(' x ')} (common vox)`,
     `<span class="k">crop pyramid</span> ${crop.levels.length} levels: L${finest.level} ${finest.shape.join('x')} .. L${coarsest.level} ${coarsest.shape.join('x')}`,
     `<span class="k">drawn from </span> <span class="hi">${liveLevels.length ? liveLevels.map((l) => `L${l}`).join(' + ') : '-'}</span>  (${live?.chunks.length ?? 0} bricks)  vs L${picked.sourceLevel} on the left`,

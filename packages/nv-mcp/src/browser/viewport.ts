@@ -20,14 +20,14 @@ import {
   windowBound,
 } from './params'
 import { pickIndex } from './pick'
-import {
-  type DocumentOptions,
-  type Handlers,
-  type NiiVueHost,
-  type SlideChannel,
-  type View,
-  worldUnit,
+import type {
+  DocumentOptions,
+  Handlers,
+  NiiVueHost,
+  SlideChannel,
+  View,
 } from './view'
+import { LENGTH_UNITS } from './view'
 
 const SAVES = ['document', 'volume', 'mesh', 'bitmap', 'drawing'] as const
 const SLIDE_DRAWING = ['create', 'clear', 'undo', 'end'] as const
@@ -168,7 +168,7 @@ export function viewportHandlers(host: NiiVueHost): Handlers {
           out.canvas = view.mmToCanvas([at[0], at[1], at[2]])
         }
       }
-      if ('mm' in out) out.unit = worldUnit(view)
+      if ('mm' in out) out.unit = 'mm'
       return out
     },
 
@@ -493,8 +493,9 @@ export function viewportHandlers(host: NiiVueHost): Handlers {
       const url = text(params, 'url')
       if (!url) throw new Error('load_document needs a url.')
       const fill = choice(params, 'fill', ['default', 'current'] as const)
+      const spatialUnit = choice(params, 'unit', LENGTH_UNITS)
       try {
-        await view.loadDocument(url, fill ? { fill } : undefined)
+        await view.loadDocument(url, { fill, spatialUnit })
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)
         throw new Error(`The document at ${url} could not be loaded: ${why}`)

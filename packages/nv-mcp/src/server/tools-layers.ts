@@ -156,6 +156,10 @@ export const LAYER_SCHEMAS = {
       .min(1)
       .describe('Where the mesh is: an address the page can fetch.'),
     name: NAME_ARG,
+    unit: z
+      .enum(['um', 'mm', 'm'])
+      .optional()
+      .describe('The unit of the file, which states none. mm otherwise.'),
     replace: z
       .boolean()
       .optional()
@@ -216,7 +220,7 @@ export const LAYER_SCHEMAS = {
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        'For a tract, only what changes: fiberRadius, fiberSides, minLength, decimation, ' +
+        'For a tract, only what changes: fiberRadius (mm), fiberSides, minLength (mm), decimation, ' +
           'colormap, colormapNegative, colorBy, calMin, calMax, calMinNeg, calMaxNeg, ' +
           'fixedColor, groupColors, visibleGroups. Any other key is refused. colorBy takes direction, ' +
           'global, fixed, or one of the scalars list_meshes reports (dpv:<name>, dps:<name>). ' +
@@ -241,7 +245,7 @@ export const LAYER_SCHEMAS = {
       .array(z.number())
       .optional()
       .describe(
-        'The new vertex positions in world units, x, y and z for each vertex in order; the vertex ' +
+        'The new vertex positions in mm, x, y and z for each vertex in order; the vertex ' +
           'count and triangles stay as they are. A call is capped at 4 MB, so send a large mesh with `url`.',
       ),
     url: z

@@ -180,7 +180,7 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'crosshairGap',
-    'The gap at the centre of the crosshair, in world units (usually mm); at most a tenth of the scene is used.',
+    'The gap at the centre of the crosshair, in mm; at most a tenth of the scene is used.',
     { min: 0 },
   ),
   color('fontColor', 'The colour of the text NiiVue draws.'),
@@ -317,7 +317,7 @@ export const SETTINGS: readonly Setting[] = [
   ),
   num(
     'meshThicknessOn2D',
-    'On 2D slices, draw only mesh within this distance of the slice, in world units (mm, or um on a micrometre volume), over it; 0 or null draws all mesh in front of the slice, and null in a report means that.',
+    'On 2D slices, draw only mesh within this distance of the slice, in mm, over it; 0 or null draws all mesh in front of the slice, and null in a report means that.',
     {
       min: 0,
       nullAs: Number.POSITIVE_INFINITY,
@@ -460,7 +460,9 @@ export const SETTINGS: readonly Setting[] = [
   }),
   str('annotationActiveGroup', 'The group new annotations go in.'),
   int('annotationActiveLabel', 'The label new annotations carry.', { min: 0 }),
-  num('annotationBrushRadius', 'The radius of the freehand brush.', { min: 0 }),
+  num('annotationBrushRadius', 'The radius of the freehand brush, in mm.', {
+    min: 0,
+  }),
   bool('annotationIsErasing', 'Whether the annotation brush erases.'),
   bool(
     'annotationIsDrawnFromCenter',

@@ -80,7 +80,10 @@ export function formatDistance(
   let decimals = 2
   if (dist > 9) decimals = 1
   if (dist > 99) decimals = 0
-  let label = dist.toFixed(decimals)
+  let label =
+    dist > 0 && dist < 0.1
+      ? String(Number(dist.toPrecision(3)))
+      : dist.toFixed(decimals)
   if (showUnits) label += ` ${unit}`
   return label
 }

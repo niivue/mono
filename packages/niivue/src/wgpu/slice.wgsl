@@ -29,7 +29,7 @@ struct SliceUniforms {
     chunkDataOrigin: vec3f,
     drawRimWidth: f32,            // rim probe distance in pixels, chunkDataOrigin's pad lane (float 59)
     chunkDataSize: vec3f,
-    checkerSize: f32,             // checkerboard square in scene units, 0 = off, negative = squares swapped; chunkDataSize's pad lane (float 63)
+    checkerSize: f32,             // checkerboard square in mm, 0 = off, negative = squares swapped; chunkDataSize's pad lane (float 63)
     volumeTexDimsFull: vec3f,     // full volume voxel dims (texture-size-independent)
     fadeAlpha: f32,               // streaming cross-fade weight [0,1]; 1 = fully present
     isBackgroundMasking: i32,

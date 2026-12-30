@@ -178,7 +178,7 @@ function brief(key: string, value: unknown): string {
     return value.name
   if (key === 'crosshair' && isRecord(value) && Array.isArray(value.mm)) {
     const unit = typeof value.unit === 'string' ? value.unit : 'mm'
-    return `[${(value.mm as number[]).map((n) => Math.round(n)).join(', ')}] ${unit}`
+    return `[${(value.mm as number[]).map((n) => Number(n.toPrecision(6))).join(', ')}] ${unit}`
   }
   return typeof value === 'string' ? value : JSON.stringify(value)
 }

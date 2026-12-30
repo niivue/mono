@@ -65,8 +65,8 @@ export class NVExtensionContext {
   private _cachedImgRAS: Float32Array | null = null
   /** Volume that _cachedImgRAS was computed from (identity check). */
   private _cachedImgRASVol: NVImage | null = null
-  /** `_dataVersion` of that volume when _cachedImgRAS was computed. */
-  private _cachedImgRASVersion = 0
+  /** `_dataVersion` and display order of that volume when it was computed. */
+  private _cachedImgRASVersion = ''
 
   constructor(private readonly nv: NiiVue) {}
 
@@ -113,7 +113,7 @@ export class NVExtensionContext {
       },
       get imgRAS(): Float32Array | null {
         // Return cached copy if the volume hasn't changed
-        const version = vol._dataVersion ?? 0
+        const version = `${vol._dataVersion ?? 0} ${vol.permRAS}`
         if (
           self._cachedImgRASVol === vol &&
           self._cachedImgRASVersion === version &&
@@ -139,15 +139,18 @@ export class NVExtensionContext {
     if (!this.backgroundVolume) return null
     const nv = this.nv
     const self = this
-    // The drawing's own grid: a replaced background may differ from it.
-    const d = drawVol.dimsRAS as number[]
-    const drawDims: DrawingDims = { dimX: d[1], dimY: d[2], dimZ: d[3] }
+    // The drawing's own grid: a replaced background may differ from it. Read
+    // per call, as rotating the background can reorder it.
+    const drawDims = (): DrawingDims => {
+      const [, dimX, dimY, dimZ] = drawVol.dimsRAS as number[]
+      return { dimX, dimY, dimZ }
+    }
     return {
       get bitmap(): Uint8Array {
         return drawVol.img as Uint8Array
       },
       get dims(): DrawingDims {
-        return drawDims
+        return drawDims()
       },
       get voxelSizeMM(): [number, number, number] {
         return voxelSizeMM(drawVol) ?? [1, 1, 1]
@@ -160,7 +163,7 @@ export class NVExtensionContext {
       },
 
       updateRegion(box: VoxelBox, voxels: Uint8Array): void {
-        const { dimX, dimY, dimZ } = drawDims
+        const { dimX, dimY, dimZ } = drawDims()
         assertVoxelBoxInGrid(box, [dimX, dimY, dimZ])
         const [sx, sy, sz] = voxelBoxSize(box)
         if (voxels.length !== sx * sy * sz) {
@@ -196,7 +199,7 @@ export class NVExtensionContext {
       },
 
       acquireSharedBuffer(): SharedBufferHandle {
-        const nVox = drawDims.dimX * drawDims.dimY * drawDims.dimZ
+        const nVox = (drawVol.img as Uint8Array).length
         const sab = new SharedArrayBuffer(nVox)
         const view = new Uint8Array(sab)
         // Copy current bitmap into the shared buffer

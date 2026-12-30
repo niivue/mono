@@ -1,6 +1,12 @@
 import { Encoder } from 'cbor-x'
+import { log } from '@/logger'
 import type { NIFTI1, NIFTI2 } from '@/NVTypes'
-import { spatialUnit, temporalUnitScale, toTypedView } from '../utils'
+import {
+  spatialCode,
+  spatialUnit,
+  temporalUnitScale,
+  toTypedView,
+} from '../utils'
 
 export const extensions = ['IWI.CBOR']
 
@@ -35,6 +41,8 @@ export async function write(
 
   // IWI has no unit field: ITK reads its geometry as mm, and time as seconds.
   const { mm: mmPerUnit } = spatialUnit(hdr.xyzt_units)
+  if (!spatialCode(hdr.xyzt_units))
+    log.warn('IWI: the image states no spatial unit; saved as mm')
   const unitScale = [mmPerUnit, mmPerUnit, mmPerUnit]
   unitScale[3] = temporalUnitScale(hdr.xyzt_units)
   for (let i = 0; i < nDim; i++) {

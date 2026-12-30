@@ -4,10 +4,12 @@ import { fetchedHref } from '@/documentLinkData'
 import { log } from '@/logger'
 import * as NVLoader from '@/NVLoader'
 import type {
+  LengthUnit,
   LUT,
   MeshFromUrlOptions,
   MeshKind,
   MZ3,
+  NVConnectomeData,
   NVConnectomeOptions,
   NVMeshLayer,
   NVMesh as NVMeshType,
@@ -127,6 +129,7 @@ export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   const loaded = await loadMeshData(mesh)
   loaded._fetchedUrl = href
   loaded._sourceName = mesh.name ?? ''
+  loaded._sourceUnit = mesh.spatialUnit ?? 'mm'
   return loaded
 }
 
@@ -192,6 +195,7 @@ async function loadMeshData(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   if (!meshData.positions || !meshData.indices) {
     throw new Error('Mesh reader did not return positions/indices')
   }
+  scaleValues(meshData.positions, unitMM(mesh.spatialUnit))
   const numVerts = meshData.positions.length / 3
   const packedColors = new Uint32Array(numVerts)
   let perVertexColors: Uint32Array | null = null
@@ -274,6 +278,7 @@ function displayOptions(mesh: MeshFromUrlOptions) {
     color: mesh.color ?? [1, 1, 1, 1],
     url,
     name: mesh.name ?? url,
+    spatialUnit: mesh.spatialUnit,
   }
 }
 
@@ -285,6 +290,8 @@ async function buildTractMesh(
   mesh: MeshFromUrlOptions,
   tractData: NVTractData,
 ): Promise<NVMeshType> {
+  const scale = unitMM(mesh.spatialUnit)
+  scaleValues(tractData.vertices, scale)
   // Load tract scalar layers (TSF → dpv, TXT → dps)
   if (mesh.layers && mesh.layers.length > 0) {
     await loadTractScalars(tractData, mesh.layers)
@@ -314,6 +321,8 @@ async function buildTractMesh(
   }
   const tractOptions: NVTractOptions = {
     ...defaultTractOptions,
+    // Not scaled up: a tract in metres is still anatomy.
+    fiberRadius: defaultTractOptions.fiberRadius * Math.min(1, scale),
     ...(fixedColor && { fixedColor }),
     ...mesh.tractOptions,
   }
@@ -357,10 +366,11 @@ async function loadConnectome(
   if (!reader) throw new Error(`No connectome reader for extension ${ext}`)
   const buffer = await NVLoader.fetchFile(mesh.url)
   const fileData = await reader.read(buffer)
-  // Merge: file defaults → user overrides
+  const fileOptions = { ...defaultConnectomeOptions, ...fileData.options }
+  scaleConnectome(fileData.data, fileOptions, unitMM(mesh.spatialUnit))
+  // The caller's sizes are in mm.
   const connectomeOptions: NVConnectomeOptions = {
-    ...defaultConnectomeOptions,
-    ...fileData.options,
+    ...fileOptions,
     ...mesh.connectomeOptions,
   }
 
@@ -376,6 +386,46 @@ async function loadConnectome(
     isColorbarVisible: mesh.isColorbarVisible ?? true,
     isLegendVisible: mesh.isLegendVisible ?? true,
   })
+}
+
+/** Scale a connectome's nodes and drawn sizes, in place. */
+function scaleConnectome(
+  jcon: NVConnectomeData,
+  options: NVConnectomeOptions,
+  scale: number,
+): void {
+  for (const node of jcon.nodes) {
+    node.x *= scale
+    node.y *= scale
+    node.z *= scale
+  }
+  options.nodeScale *= scale
+  options.edgeScale *= scale
+}
+
+/** Millimeters in a mesh's unit. */
+export function unitMM(unit: LengthUnit = 'mm'): number {
+  const mm = { um: 1e-3, mm: 1, m: 1e3 }[unit]
+  if (!mm) log.warn('Unknown mesh spatialUnit, read as mm')
+  return mm ?? 1
+}
+
+function scaleValues(values: Float32Array, scale: number): void {
+  if (scale === 1) return
+  for (let i = 0; i < values.length; i++) values[i] *= scale
+}
+
+/** Scale a mesh with its source data and sizes, in place. */
+export function scaleMesh(mesh: NVMeshType, scale: number): void {
+  const { trx, tractOptions, jcon, connectomeOptions } = mesh
+  scaleValues(mesh.positions, scale)
+  Object.assign(mesh, meshExtents(mesh.positions))
+  if (trx) scaleValues(trx.vertices, scale)
+  if (tractOptions) {
+    tractOptions.fiberRadius *= scale
+    tractOptions.minLength *= scale
+  }
+  if (jcon && connectomeOptions) scaleConnectome(jcon, connectomeOptions, scale)
 }
 
 /**

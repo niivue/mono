@@ -91,10 +91,9 @@ opens them as slides.
 
 ## Spacing is in micrometres
 
-Voxel spacing is reported in micrometres, not millimetres, matching
-`allenAtlasSpacing` and OME's own default `PhysicalSize` unit. A 0.65 um pixel
-expressed in mm is 0.00065, and voxel sizes that small make scene extents, clip
-planes and label sizes behave badly. The common case is an exact passthrough.
+The reader's header is in micrometres, matching `allenAtlasSpacing` and OME's own
+default `PhysicalSize` unit. NiiVue converts it to mm on loading, as it does any
+volume, and saves micrometres again.
 
 Precedence, per axis:
 

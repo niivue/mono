@@ -35,7 +35,6 @@ import {
   toTypedView,
   toTypedViewOrU8,
   volumeTR,
-  voxelSizeMM,
 } from './utils'
 
 test('nii2volume_ITK2DImage_getsASliceOneVoxelThick', () => {
@@ -917,20 +916,6 @@ describe('robustDisplayWindow', () => {
     // The outliers pull globalMax past the robust high.
     expect(hi).toBeLessThan(globalMax)
     expect(lo).toBeGreaterThanOrEqual(globalMin)
-  })
-})
-
-describe('voxelSizeMM', () => {
-  test('scales micrometer spacing to mm', () => {
-    const hdr = { xyzt_units: 11 } // um + sec
-    expect(voxelSizeMM({ pixDimsRAS: [3, 1000, 500, 2], hdr })).toEqual([
-      1, 0.5, 0.002,
-    ])
-  })
-  test('keeps mm spacing and is null without RAS dims', () => {
-    const hdr = { xyzt_units: 10 }
-    expect(voxelSizeMM({ pixDimsRAS: [3, 2, 2, 3], hdr })).toEqual([2, 2, 3])
-    expect(voxelSizeMM({ hdr })).toBeNull()
   })
 })
 

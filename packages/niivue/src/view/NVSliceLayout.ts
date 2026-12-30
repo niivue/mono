@@ -1964,7 +1964,7 @@ export function panToShow(
     window,
   )
   // Rounding alone must not change the pan, which would emit an event.
-  // Scene units are not always mm, so this is relative to the volume's size
+  // A volume can be nanometers wide, so this is relative to its size
   // and to the point, as float32 error grows away from the origin.
   const reach = Math.max(...halfSpan, ...Array.from(point, Math.abs))
   if (Math.hypot(...next) < 1e-6 * reach) return out

@@ -153,6 +153,12 @@ export type NVImage = {
   originalAffine?: number[][]
   /** The loaded codes, qform fields, qfac and pixDims[1..3], for moves and reset */
   originalForms?: TransformFields
+  /**
+   * NIfTI code (1 m, 2 mm, 3 um) of the unit this volume is saved in: the one
+   * its file stated. Its geometry here, header included, is in mm. Absent when
+   * no unit is known: the volume is uncalibrated, and 1 unit is taken as 1 mm.
+   */
+  spatialUnit?: number
   img: TypedVoxelArray | null
   dims: number[]
   nVox3D: number
@@ -408,6 +414,8 @@ export type NVImage = {
   _labelTable?: ColorTable
   /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
   _autoColormap?: string
+  /** @internal `spatialUnit` is a guess, which a volume loaded later can correct. Runtime-only. */
+  _isUnitGuess?: boolean
   /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
   _edited?: boolean
   /**
@@ -616,7 +624,7 @@ export type NVTractData = {
 
 /** Display and tessellation options for tract meshes. */
 export type NVTractOptions = {
-  /** Cylinder radius in mm (default: 0.5) */
+  /** Cylinder radius in mm (default: 0.5, or 0.0005 for a file in um) */
   fiberRadius: number
   /** Number of polygon sides per cylinder ring (default: 7) */
   fiberSides: number
@@ -729,11 +737,14 @@ export type NVMesh = {
   isColorbarVisible: boolean
   /** Whether this mesh's labels join the legend (default: true; `nv.isLegendVisible` hides the combined volume/mesh legend) */
   isLegendVisible?: boolean
+  /** Unit `saveMesh` writes (default 'mm'); the geometry here is in mm. */
+  spatialUnit?: LengthUnit
   /** Source URL or filename */
   url?: string
   /** @internal See NVImage `_fetchedUrl`, `_sourceName` and `_edited`. Runtime-only. */
   _fetchedUrl?: string
   _sourceName?: string
+  _sourceUnit?: LengthUnit
   _edited?: boolean
   /** Display name */
   name?: string
@@ -940,7 +951,7 @@ export type UIConfig = {
    * every segment falls back to `crosshairColor`.
    */
   crosshairColorPerAxis: number[][]
-  /** Gap at the crosshair's centre in world units, at most a tenth of the scene's longest side. */
+  /** Gap at the crosshair's centre in mm, at most a tenth of the scene's longest side. */
   crosshairGap: number
   /**
    * Crosshair thickness in canvas pixels, on 2D slice tiles, on the 3D render
@@ -2017,6 +2028,9 @@ export type MeshLayerFromUrlOptions = {
   isHiddenLabelCulled?: boolean
 }
 
+/** A unit of length a file's coordinates can be in. */
+export type LengthUnit = 'um' | 'mm' | 'm'
+
 /**
  * Options for loading a mesh from a URL or File.
  */
@@ -2053,6 +2067,11 @@ export type MeshFromUrlOptions = {
   shininess?: number
   /** Whether mesh is visible (default: true) */
   visible?: boolean
+  /**
+   * Unit of the file's coordinates, which mesh formats do not state (default
+   * 'mm'). They are converted to mm; `saveMesh` writes this unit again.
+   */
+  spatialUnit?: LengthUnit
   /** Structure for matching CIFTI layers (e.g. CortexLeft) when the file states none */
   anatomicalStructurePrimary?: string
   /** Scalar overlay layers to load onto this mesh */
@@ -2192,8 +2211,9 @@ export type NiiVueLocationValue = {
 }
 
 export type NiiVueLocation = {
-  /** World position in scene units: micrometers on a micrometer volume. */
+  /** World position in mm; `string` shows it in the background's own unit. */
   mm: number[]
+  /** The unit of `mm`: always 'mm'. */
   unit: string
   axCorSag: number
   vox: number[]
@@ -2286,6 +2306,7 @@ export type AnnotationPoint = { x: number; y: number }
 export type AnnotationStyle = {
   fillColor: [number, number, number, number]
   strokeColor: [number, number, number, number]
+  /** CSS pixels on screen; in line outlines and SVG mm, less for voxels of 0.1 mm or under. */
   strokeWidth: number
 }
 
@@ -2335,7 +2356,7 @@ export type BezierNode = {
 
 /**
  * A host's calibration of annotation labels (NVControlBase.annotationCalibration):
- * label lengths times `scale` in `lengthUnit`, areas times scale² in `areaUnit`.
+ * label lengths (mm) times `scale` in `lengthUnit`, areas times scale² in `areaUnit`.
  */
 export type AnnotationCalibration = {
   scale: number
@@ -2376,7 +2397,7 @@ export type AnnotationScreenShape = {
   /** True for area shapes (ellipse/rect/circle/freehand); false for line/arrow. */
   isClosed: boolean
   /**
-   * Measured length in scene units (`unit`) for a single measured line
+   * Measured length in the label's unit (`unit`) for a single measured line
    * (`measureLine`), so an external overlay can render it as a graduated ruler
    * rather than a plain line. Absent for non-measure and multi-segment shapes.
    */

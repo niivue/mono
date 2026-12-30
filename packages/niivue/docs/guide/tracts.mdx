@@ -29,8 +29,8 @@ await nv.loadMeshes([
 Change them later with `setTractOptions(meshIndex, options)`, which rebuilds
 the tubes:
 
-- `fiberRadius` (mm, default 0.5) and `fiberSides` (default 7) set the tube
-  shape. Fewer sides draw faster.
+- `fiberRadius` (mm, default 0.5, or 0.0005 for a file in µm) and `fiberSides`
+  (default 7) set the tube shape. Fewer sides draw faster.
 - `decimation` shows every Nth streamline (1 shows all), and `minLength`
   hides streamlines shorter than that many millimeters. Both help with
   large tractograms.

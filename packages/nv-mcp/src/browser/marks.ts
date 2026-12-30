@@ -30,7 +30,6 @@ import type {
   SlideAnnotation,
   View,
 } from './view'
-import { worldUnit } from './view'
 
 // Shapes NiiVue outlines from two points, as the drawn ones are.
 const ANNOTATION_SHAPES = [
@@ -294,7 +293,7 @@ function movedAnchor(
 /**
  * A measureLine annotation from `start` to `end` (mm) on a slice plane: the
  * one with the smallest extent unless given, through `start`. Built as NiiVue's
- * measure tool builds one (slice-2D ends, a thin-line polygon, the length).
+ * measure tool builds one (slice-2D ends, the length); placeAnnotation outlines it.
  * Both ends must lie in that slice: a measurement is drawn on one, and
  * projecting an end onto it would change the distance asked for.
  */
@@ -314,9 +313,9 @@ function measureLine(
     slice === undefined ? extent.indexOf(Math.min(...extent)) : 2 - slice
   const sliceType = [2, 1, 0][depth] ?? 0
   const off = Math.abs(end[depth] - start[depth])
-  if (off > 1e-3)
+  if (off > 0.001 * Math.min(1, Math.max(...extent)))
     throw new Error(
-      `start_mm and end_mm must lie in one axial, coronal or sagittal slice; they are ${off.toFixed(3)} mm apart across it.`,
+      `start_mm and end_mm must lie in one axial, coronal or sagittal slice; they are ${off.toPrecision(3)} mm apart across it.`,
     )
   const [u, v] = [0, 1, 2].filter((i) => i !== depth) as [number, number]
   const a = { x: start[u], y: start[v] }
@@ -324,9 +323,6 @@ function measureLine(
   const length = Math.hypot(b.x - a.x, b.y - a.y)
   if (!(length > 0))
     throw new Error('start_mm and end_mm must differ on the slice plane.')
-  const width = typeof style.strokeWidth === 'number' ? style.strokeWidth : 1
-  const px = (-(b.y - a.y) / length) * (width / 2)
-  const py = ((b.x - a.x) / length) * (width / 2)
   return {
     id: crypto.randomUUID(),
     label: 1,
@@ -334,19 +330,9 @@ function measureLine(
     sliceType,
     slicePosition: start[depth],
     anchorMM: [...start],
-    polygons: [
-      {
-        outer: [
-          { x: a.x + px, y: a.y + py },
-          { x: b.x + px, y: b.y + py },
-          { x: b.x - px, y: b.y - py },
-          { x: a.x - px, y: a.y - py },
-        ],
-        holes: [],
-      },
-    ],
+    polygons: [], // placeAnnotation outlines it
     style,
-    shape: { type: 'measureLine', start: a, end: b, width },
+    shape: { type: 'measureLine', start: a, end: b },
     stats: { area: 0, min: 0, mean: 0, max: 0, stdDev: 0, length },
   }
 }
@@ -497,7 +483,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
       const full = flag(params, 'polygons') ?? false
       const out: Record<string, unknown> = {
         annotations: all.map((a) => describeAnnotation(a, full)),
-        unit: worldUnit(view),
+        unit: 'mm',
         ...(view.selectedAnnotation === undefined
           ? {}
           : { selected: view.selectedAnnotation }),
@@ -546,7 +532,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
         if (done.polygons.length === 0 && done.shape?.type !== 'text')
           throw view.placeAnnotation
             ? new Error(
-                `The ${String(done.shape?.type)} from start to end is too small to draw. Its minimum size is a fraction of a world unit, whatever the volume's unit, so a shape of a few voxels on a metre-unit volume is refused.`,
+                `The ${String(done.shape?.type)} from start to end is too small to draw.`,
               )
             : missing()
         return done
@@ -780,7 +766,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
       return {
         focus: view.focusBox,
         boxes: view.lodBoxes?.length ?? 0,
-        unit: worldUnit(view),
+        unit: 'mm',
       }
     },
 
@@ -859,7 +845,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
       host.beforeAnswer?.()
       return {
         measurements: measurements().map(describeMeasurement),
-        unit: worldUnit(view),
+        unit: 'mm',
       }
     },
 
@@ -872,14 +858,15 @@ export function markHandlers(host: NiiVueHost): Handlers {
         )
       let id: string | undefined
       if (action === 'add') {
-        if (!view.addAnnotation)
+        if (!view.addAnnotation || !view.placeAnnotation)
           throw new Error("This page's NiiVue cannot add measurements.")
-        const added = measureLine(
+        const drawn = measureLine(
           point(params, 'start_mm'),
           point(params, 'end_mm'),
           mapped(params, 'slice', SLICE_TYPES),
           styleFrom(view.annotationStyle),
         )
+        const added = view.placeAnnotation(drawn)
         view.addAnnotation(added, true)
         id = added.id
       } else {
@@ -913,7 +900,7 @@ export function markHandlers(host: NiiVueHost): Handlers {
         action,
         ...(id ? { id } : {}),
         measurements: measurements().map(describeMeasurement),
-        unit: worldUnit(view),
+        unit: 'mm',
       }
     },
   }
@@ -987,7 +974,7 @@ function annotationFrom(made: Record<string, unknown>): Annotation {
     width !== undefined &&
     !(typeof width === 'number' && Number.isFinite(width) && width > 0)
   )
-    throw new Error('shape.width must be a positive number of world units.')
+    throw new Error('shape.width must be a positive number of mm.')
   const nodes = shape?.nodes
   if (
     nodes !== undefined &&

@@ -47,6 +47,7 @@ import * as NVTransforms from '@/math/NVTransforms'
 import * as NVConstants from '@/NVConstants'
 import { DRAG_MODE, sliceTypeDim } from '@/NVConstants'
 import type NiiVue from '@/NVControl'
+import type NVModel from '@/NVModel'
 import type {
   AnnotationPoint,
   AnnotationTool,
@@ -87,8 +88,21 @@ import {
   displayedFrame,
   getImageDataRAS,
   shownFrame,
+  strokeUnitMM,
   voxelSizeMM,
 } from '@/volume/utils'
+
+/** A drawn line's width on its slice, in mm (see strokeUnitMM). */
+const strokeMM = (ctrl: NiiVue, style: { strokeWidth: number }): number =>
+  style.strokeWidth * strokeUnitMM(ctrl.volumes)
+
+/** Voxel size of the background in mm; 1 mm without one. */
+const voxelMM = (model: NVModel): [number, number, number] =>
+  (model.volumes[0] && voxelSizeMM(model.volumes[0])) || [1, 1, 1]
+
+/** A stroke no larger than this (mm) is a stray click, not a shape. */
+export const minShapeMM = (model: NVModel): number =>
+  Math.min(0.25, Math.min(...voxelMM(model)) / 4)
 
 /** Texture-space coordinate `d` of a world-mm point: its slice along `d`. */
 const texDepth = (p: ArrayLike<number>, d: number, m: mat4): number =>
@@ -351,7 +365,7 @@ function moveGrabTo(
   // spline, livewire or angle has no outline to redraw.
   const redrawn =
     !grab.isErased && ann.shape && s && s.type !== 'text'
-      ? Annotation.shapeOutline(ann.shape, ann.style.strokeWidth)
+      ? Annotation.shapeOutline(ann.shape, strokeMM(ctrl, ann.style))
       : []
   ann.polygons = redrawn.length
     ? redrawn
@@ -387,7 +401,7 @@ function resizeTo(
       cpIdx,
       pt2d,
     )
-    const polygons = resizedPolygons(drag, ann.shape.type, box)
+    const polygons = resizedPolygons(ctrl, drag, ann.shape.type, box)
     // A degenerate box keeps the last valid bounds and polygons.
     if (polygons.length > 0) {
       ann.shape.start = box.start
@@ -521,12 +535,25 @@ function selectUnderPress(
   const tileIndex = ctrl.activeTileHit?.tileIndex ?? -1
   const selTile = (ctrl.view?.screenSlices ?? [])[tileIndex]
   const selTolerance = computeTolerance(ctrl.model, selTile?.planeNormal)
+  const { screen, leftTopWidthHeight } = selTile ?? {}
+  const grabMM =
+    screen && leftTopWidthHeight
+      ? GRAB_PX *
+        ctrl.effectiveDevicePixelRatio *
+        NVTransforms.mmPerPixel2D(
+          screen.mnMM,
+          screen.mxMM,
+          leftTopWidthHeight,
+          NVSliceLayout.tilePanUV(selTile, ctrl.model.scene.pan2Dxyzmm),
+          selTile.clipRot,
+        )
+      : 2
   // Check control point hit on current selection, on this tile's plane and depth
   if (ctrl.model._annotationSelection) {
     const cpIdx = Annotation.hitTestControlPoint(
       pt2d,
       ctrl.model._annotationSelection.controlPoints,
-      2.0,
+      grabMM,
     )
     if (cpIdx >= 0) {
       const ann = ctrl.model.annotations.find(
@@ -669,7 +696,7 @@ function angleAnnotation(
   const cfg = ctrl.model.annotation
   const [a, b, c, d] = pts
   const arm2 = cfg.tool === 'measureAngle' ? c && [b, c] : c && d && [c, d]
-  const w = cfg.style.strokeWidth
+  const w = strokeMM(ctrl, cfg.style)
   const polys = [
     ...Annotation.generateShape('measureLine', a, b, w),
     ...(arm2
@@ -980,7 +1007,8 @@ function updateShapePreview(
     cfg.tool,
     start,
     end,
-    cfg.style.strokeWidth,
+    strokeMM(ctrl, cfg.style),
+    minShapeMM(ctrl.model),
   )
   if (polygons.length === 0) {
     ctrl.model._annotationPreview = null
@@ -1076,7 +1104,7 @@ function bidirectionalAnnotation(
   at: Placement = currentPlacement(ctrl),
 ): VectorAnnotation | null {
   const cfg = ctrl.model.annotation
-  const w = cfg.style.strokeWidth
+  const w = strokeMM(ctrl, cfg.style)
   const polys = [
     ...Annotation.generateShape('measureLine', long.start, long.end, w),
     ...(short
@@ -1142,7 +1170,8 @@ export function commitAnnotation(ctrl: NiiVue, ann: VectorAnnotation): void {
         a.sliceType === b.sliceType &&
         (pa && pb
           ? isOnSliceOf(ctrl, pa, pb, sliceTypeDim(a.sliceType))
-          : Math.abs(a.slicePosition - b.slicePosition) <= 0.01)
+          : Math.abs(a.slicePosition - b.slicePosition) <=
+            Math.min(0.01, computeTolerance(ctrl.model)))
       )
     },
   })
@@ -2095,6 +2124,7 @@ function pinchPointer(
  * of it there; an intact one is drawn afresh. Empty when `box` is degenerate.
  */
 function resizedPolygons(
+  ctrl: NiiVue,
   drag: NonNullable<NiiVue['_editDrag']>,
   type: AnnotationTool,
   box: ShapeBoundsUpdate,
@@ -2112,7 +2142,11 @@ function resizedPolygons(
       Annotation.resizePolygons(type, original.shape, box, original.polygons) ??
       []
     )
-  return Annotation.shapeOutline({ type, ...box }, drag.ann.style.strokeWidth)
+  return Annotation.shapeOutline(
+    { type, ...box },
+    strokeMM(ctrl, drag.ann.style),
+    minShapeMM(ctrl.model),
+  )
 }
 
 // A bidirectional or angle with handle `cpIdx` dragged to `pt`: a
@@ -2150,7 +2184,7 @@ function resizeTwoLineShape(
   } else box = Annotation.updateShapeBounds(shape.type, original, cpIdx, pt)
   const { start2, end2 } = box
   if (!start2 || !end2 || !original.start2 || !original.end2) return
-  const w = shape.width ?? ctrl.model.annotation.style.strokeWidth
+  const w = shape.width ?? strokeMM(ctrl, ctrl.model.annotation.style)
   const arms: [ShapeBoundsUpdate, ShapeBoundsUpdate][] = [
     [
       { start: original.start, end: original.end, width: w },
@@ -2315,14 +2349,16 @@ function finish3DAnnotationStroke(ctrl: NiiVue): void {
   // collinear points (an axis-aligned OR diagonal line) — that would otherwise
   // commit an invisible zero-area annotation and an undo entry. Test the actual
   // area of the projected polygon (shoelace) rather than its bounding box, which
-  // a diagonal line would pass with two non-zero extents. eps is in mm^2.
+  // a diagonal line would pass with two non-zero extents. eps is in mm^2, and
+  // smaller for a stroke under 1 mm.
   let twiceArea = 0
   for (let i = 0; i < outer.length; i++) {
     const a = outer[i]
     const b = outer[(i + 1) % outer.length]
     twiceArea += a.x * b.y - b.x * a.y
   }
-  if (Math.abs(twiceArea) / 2 <= 1e-6) return
+  const span = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2])
+  if (Math.abs(twiceArea) / 2 <= 1e-6 * Math.min(1, span * span)) return
   const anchorMM: [number, number, number] = [
     (min[0] + max[0]) / 2,
     (min[1] + max[1]) / 2,
@@ -2959,7 +2995,8 @@ export function initInteraction(ctrl: NiiVue): void {
                 cfg.tool,
                 start,
                 pt2d,
-                cfg.style.strokeWidth,
+                strokeMM(ctrl, cfg.style),
+                minShapeMM(ctrl.model),
               )
               if (polygons.length > 0) {
                 const newAnn = Annotation.createAnnotation(
@@ -2985,7 +3022,7 @@ export function initInteraction(ctrl: NiiVue): void {
                   cfg.tool === 'measureLine' ||
                   isMarkTool(cfg.tool)
                 ) {
-                  shapeData.width = cfg.style.strokeWidth
+                  shapeData.width = strokeMM(ctrl, cfg.style)
                 }
                 newAnn.shape = shapeData
                 commitAnnotation(ctrl, newAnn)
@@ -3036,7 +3073,7 @@ export function initInteraction(ctrl: NiiVue): void {
               ...annotationDelta(beforeErase, ctrl.model.annotations),
             })
           } else {
-            const usePolygonMode = cfg.brushRadius <= 1
+            const usePolygonMode = cfg.brushRadius <= strokeUnitMM(ctrl.volumes)
             let polygons: PolygonWithHoles[] = []
             if (usePolygonMode) {
               // Polygon mode: use frozen loop or auto-close path
@@ -3405,11 +3442,12 @@ export function initInteraction(ctrl: NiiVue): void {
           const dist = Math.sqrt(
             (pt2d.x - lastPt.x) ** 2 + (pt2d.y - lastPt.y) ** 2,
           )
-          if (dist > 0.1) {
+          if (dist > Math.min(0.1, Math.min(...voxelMM(ctrl.model)) / 2)) {
             ctrl._annotationBrushPath.push(pt2d)
             if (ctrl._annotationBrushPath.length > 1) {
               const cfg = ctrl.model.annotation
-              const usePolygonMode = cfg.brushRadius <= 1
+              const usePolygonMode =
+                cfg.brushRadius <= strokeUnitMM(ctrl.volumes)
               if (cfg.isErasing) {
                 // Erase preview
                 const erasePreview: VectorAnnotation[] = []
@@ -3460,7 +3498,7 @@ export function initInteraction(ctrl: NiiVue): void {
                           'text',
                           ann.shape.start,
                           ann.shape.end,
-                          ann.shape.width ?? ann.style.strokeWidth,
+                          ann.shape.width ?? strokeMM(ctrl, ann.style),
                         )
                       : ann.polygons
                   for (const poly of polygons) {

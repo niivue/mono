@@ -28,7 +28,7 @@ await nv.loadVolumes([{ url: stack }])
 | `.dm3` `.dm4` | Image or volume; a series when the third axis is not a length |
 | list of `.tif` `.dm3` `.dm4` | Volume, through `stackSlices` |
 
-- World units are micrometres, or pixels (with a console warning) when the file states no pixel size. MRC keeps the file's origin. TIFF and DM images open with row 0 at the top.
+- Headers are in micrometres, which NiiVue converts to mm on loading; a file that states no pixel size takes one pixel as 1 mm, with a console warning. MRC keeps the file's origin. TIFF and DM images open with row 0 at the top.
 - `.mrc` is also used for image stacks. One that says so (space group 0) still opens as a volume, with a console warning; `readMrc(buffer, 'frames')` reads it as a series.
 - A DM file with several images opens the first and warns; `readDm(buffer, index)` reads the others.
 - Refused: complex, RGB, multi-channel and 4-bit images, spectra, MRC volume stacks, skewed cells and any axis over 32,767.

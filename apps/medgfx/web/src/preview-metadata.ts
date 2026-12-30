@@ -10,7 +10,12 @@
  * Every NiiVue volume reader normalizes into a NIfTI header, so one extractor
  * covers NIfTI, MGH/MGZ, NRRD and MetaImage alike.
  */
-import { NiiDataType, type NVImage, type NVMesh } from '@niivue/niivue'
+import {
+  NiiDataType,
+  type NVImage,
+  type NVMesh,
+  spatialUnit,
+} from '@niivue/niivue'
 
 /** Terse names; the strip is narrow. `getDatatypeCodeString` is far too wordy. */
 const datatypeNames: Record<number, string> = {
@@ -53,9 +58,6 @@ const componentsPerVoxel: Record<number, number> = {
   [NiiDataType.DT_RGB24]: 3,
   [NiiDataType.DT_RGBA32]: 4,
 }
-
-/** Spatial unit from the low three bits of `xyzt_units`. */
-const spatialUnits: Record<number, string> = { 1: 'm', 2: 'mm', 3: 'µm' }
 
 /**
  * NIfTI is one of many containers NiiVue normalizes; name what the user opened.
@@ -134,8 +136,9 @@ export function describeVolume(
   // view. Someone checking a preview against `fslhd` should see the same
   // numbers; the reorientation is reported separately, as the orientation code.
   const dims = [hdr.dims[1], hdr.dims[2], hdr.dims[3]]
-  const pix = [hdr.pixDims[1], hdr.pixDims[2], hdr.pixDims[3]]
-  const unit = spatialUnits[hdr.xyzt_units & 7] ?? 'mm'
+  // NiiVue holds mm: back to the file's unit.
+  const { label: unit, mm } = spatialUnit(volume.spatialUnit ?? 2)
+  const pix = [1, 2, 3].map((i) => hdr.pixDims[i] / mm)
   const loadedFrames = volume.nFrame4D ?? 1
   const totalFrames = volume.nTotalFrame4D ?? loadedFrames
 

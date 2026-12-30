@@ -4,6 +4,7 @@ import {
   calculateWorldExtents,
   createNiftiHeader,
   initVolumeGeometry,
+  normalizeSpatialUnit,
   transformFields,
 } from './utils'
 
@@ -159,6 +160,7 @@ export function createStreamingNVImage(spec: StreamingVolumeSpec): NVImage {
   // Derive matRAS / frac2mm / dimsRAS / extents-ortho / volScale exactly as the
   // NIfTI loader does (`calculateRAS` reads only the header, so `img === null` is fine).
   initVolumeGeometry(volume)
+  normalizeSpatialUnit(volume)
   const perm = volume.permRAS
   if (perm && (perm[0] !== 1 || perm[1] !== 2 || perm[2] !== 3)) {
     throw new Error(

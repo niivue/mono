@@ -386,7 +386,7 @@ function _updateLineArrow(
         (pos.x - original.start.x) * (-dy / len) +
           (pos.y - original.start.y) * (dx / len),
       )
-      newWidth = Math.max(0.5, perpDist * 2)
+      newWidth = Math.max(Math.min(0.5, len / 100), perpDist * 2)
     }
     return {
       start: { ...original.start },
@@ -441,8 +441,13 @@ export function bendPolygons(
   }
   // Each vertex: its point, then sample indices and their weights.
   type Weighed = [AnnotationPoint, number[], number[]]
-  // Within a 1/100 mm clipping grid step of a sample edge: interpolate it.
+  // Within 0.01 mm, or less on a small shape, of a sample edge: interpolate it.
   // Ring vertices follow the curve, so the search starts at the last match.
+  const { start, end } = pointsBounds(a)
+  const step = Math.min(
+    0.01,
+    1e-3 * Math.hypot(end.x - start.x, end.y - start.y),
+  )
   let hint = 0
   const weigh = (p: AnnotationPoint): Weighed => {
     for (let j = 0; j < n; j++) {
@@ -452,7 +457,7 @@ export function bendPolygons(
       const t = vx * (ux[k] as number) + vy * (uy[k] as number)
       const off = Math.abs(vx * (uy[k] as number) - vy * (ux[k] as number))
       const l = len[k] as number
-      if (l && off < 0.01 && t > -0.01 && t < l + 0.01) {
+      if (l && off < step && t > -step && t < l + step) {
         hint = k
         return [p, [k, (k + 1) % n], [1 - t / l, t / l]]
       }
@@ -474,7 +479,7 @@ export function bendPolygons(
         const s = a[k] as AnnotationPoint
         const [vx, vy] = [s.x - p.x, s.y - p.y]
         const t = vx * ex + vy * ey
-        if (t > 0.01 && t < l - 0.01 && Math.abs(vx * ey - vy * ex) < 0.01)
+        if (t > step && t < l - step && Math.abs(vx * ey - vy * ex) < step)
           onEdge.push([t, k])
       }
       onEdge.sort((u, v) => u[0] - v[0])

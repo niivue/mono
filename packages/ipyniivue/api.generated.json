@@ -2388,7 +2388,7 @@
         }
       ],
       "returns": "[number, number, number] | null",
-      "doc": "Convert a canvas position to a world-mm point by picking on the 2D slice\ntile under it (ray/slice-plane intersection — the same math the built-in\ncrosshair click uses, so the result matches `setCrosshairPos` picking).\n\nInput is canvas backing-store pixels — see {@link hitTest} for the exact\nconvention and the CSS-pixel/devicePixelRatio conversion.\n\nReturns null when the point misses every tile, lands on a 3D render tile,\nor nothing is loaded. World coordinates are in the scene's\nunit: that of the first volume that states one (`xyzt_units`), else mm.",
+      "doc": "Convert a canvas position to a world-mm point by picking on the 2D slice\ntile under it (ray/slice-plane intersection — the same math the built-in\ncrosshair click uses, so the result matches `setCrosshairPos` picking).\n\nInput is canvas backing-store pixels — see {@link hitTest} for the exact\nconvention and the CSS-pixel/devicePixelRatio conversion.\n\nReturns null when the point misses every tile, lands on a 3D render tile,\nor nothing is loaded.",
       "returnsDoc": null
     },
     {
@@ -2876,7 +2876,7 @@
       "returnsValue": true,
       "params": [],
       "returns": "[number, number, number]",
-      "doc": "Crosshair position in **RAS world millimetres** (x = right, y = anterior,\nz = superior), converted from the scene-fraction {@link crosshairPos}.\nPairs with {@link setCrosshairPos}, which takes the same units.\nWorld coordinates are in the scene's unit: that of the first volume that\nstates one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.",
+      "doc": "Crosshair position in **RAS world millimetres** (x = right, y = anterior,\nz = superior), converted from the scene-fraction {@link crosshairPos}.\nPairs with {@link setCrosshairPos}, which takes the same units.\nIt is in mm whatever unit the volumes were saved in.",
       "returnsDoc": null
     },
     {
@@ -3156,7 +3156,7 @@
         },
         {
           "name": "options",
-          "tsType": "{ fill?: SettingsFillPolicy | undefined; resolveUrl?: DocumentUrlResolver | undefined; resolveSource?: DocumentSourceResolver | undefined; } | undefined",
+          "tsType": "{ fill?: SettingsFillPolicy | undefined; resolveUrl?: DocumentUrlResolver | undefined; resolveSource?: DocumentSourceResolver | undefined; spatialUnit?: LengthUnit | undefined; } | undefined",
           "optional": true,
           "doc": null
         }
@@ -4343,7 +4343,7 @@
         }
       ],
       "returns": "void",
-      "doc": "Move the crosshair to a point given in **RAS world millimetres**\n(x = right, y = anterior, z = superior), not a scene fraction. The point\nis converted to the scene-fraction {@link crosshairPos} and clamped to the\nscene bounding box. When `isSnapToVoxelCenters` is true and a volume is\nloaded, it is first snapped to the nearest voxel centre of the background\nvolume (`volumes[0]`). Emits `locationChange` and redraws.\n\nReplaces the 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)`: pass the mm\ndirectly. To set a fraction instead, assign {@link crosshairPos}.\nWorld coordinates are in the scene's unit: that of the first volume that\nstates one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.",
+      "doc": "Move the crosshair to a point given in **RAS world millimetres**\n(x = right, y = anterior, z = superior), not a scene fraction. The point\nis converted to the scene-fraction {@link crosshairPos} and clamped to the\nscene bounding box. When `isSnapToVoxelCenters` is true and a volume is\nloaded, it is first snapped to the nearest voxel centre of the background\nvolume (`volumes[0]`). Emits `locationChange` and redraws.\n\nReplaces the 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)`: pass the mm\ndirectly. To set a fraction instead, assign {@link crosshairPos}.\nIt is in mm whatever unit the volumes were saved in.",
       "returnsDoc": null
     },
     {

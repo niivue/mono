@@ -84,8 +84,8 @@ Fired when the crosshair position changes (user click, keyboard navigation, or p
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `mm` | `[number, number, number]` | World coordinates in the scene unit given by `unit` |
-| `unit` | `string` | Spatial unit of the base volume (`mm`, `µm` or `m`). Defaults to `mm` when the unit is unknown or no volume is loaded |
+| `mm` | `[number, number, number]` | World coordinates in mm |
+| `unit` | `string` | Unit of `mm`: always `mm`. `string` shows the position in the unit of the base volume |
 | `vox` | `[number, number, number]` | Rounded voxel indices |
 | `frac` | `[number, number, number]` | Scene fraction [0..1] |
 | `xy` | `[number, number]` | Mouse position on canvas |
@@ -410,7 +410,7 @@ annotations.
 |---|---|
 | `draw` | a shape the user just finished, including a `DRAG_MODE.measurement` or `DRAG_MODE.angle` drag (a `measureLine` or `measureAngle`) |
 | `add` | `addAnnotation` |
-| `replace` | `replaceAnnotations` |
+| `replace` | `replaceAnnotations`, and `addVolume` when it gives the background its unit (every id is in `updated`) |
 | `resize` | a handle drag |
 | `move` | a body drag (`annotationPressMode` `'edit'`) |
 | `erase` | an eraser stroke |

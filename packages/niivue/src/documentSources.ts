@@ -12,6 +12,7 @@ import type { SlideTileSource } from '@/slide/slideSource'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
 import { markVolumeDataChanged } from '@/volume/dataVersion'
 import { NVChunkedVolume } from '@/volume/NVChunkedVolume'
+import { normalizeSpatialUnit } from '@/volume/utils'
 
 /**
  * Reopens a saved {@link VolumeSourceDescriptor} for `loadDocument`. `streamed`
@@ -364,6 +365,7 @@ export async function restoreStreamedVolume(
       descriptor: { ...v.source.descriptor, revision: src.revision },
     })
     chunked.volume.isOrientationUnknown = v.isOrientationUnknown
+    normalizeSpatialUnit(chunked.volume, v.spatialUnit) // it may have adopted one
     reservation.chunkSource = chunked.volume.chunkSource
     await chunked.init()
   } catch (err) {

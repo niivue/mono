@@ -95,8 +95,10 @@ interface VolumeHistogram {
 /** A volume as NiiVue keeps it once loaded, in the part the tools read. */
 export interface ShownVolume {
   name: string
-  /** The NIfTI header; `xyzt_units` says what world coordinates are measured in. */
-  hdr?: { xyzt_units?: number }
+  /** NIfTI code of the unit the file stated; world coordinates are in mm. */
+  spatialUnit?: number
+  /** Voxel size in mm at 1 to 3, as NiiVue keeps it. */
+  pixDimsRAS?: ArrayLike<number>
   /** NiiVue's id for it, which `setModulationImage` and the 4D loaders take. */
   id?: string
   /** Where it was fetched from; absent for a file the person dropped in. */
@@ -208,9 +210,14 @@ interface ShownTractData {
   dpsMeta?: Readonly<Record<string, { globalMin?: number; globalMax?: number }>>
 }
 
+/** A unit a mesh or an old document can be in. */
+export const LENGTH_UNITS = ['um', 'mm', 'm'] as const
+export type LengthUnit = (typeof LENGTH_UNITS)[number]
+
 /** A mesh as `View.addMesh` takes it: NiiVue's `MeshFromUrlOptions`, in part. */
 export interface MeshToLoad {
   url: string
+  spatialUnit?: LengthUnit
   name?: string
   opacity?: number
   color?: [number, number, number, number]
@@ -841,7 +848,7 @@ export interface View {
   saveDocument?(filename?: string, options?: DocumentOptions): unknown
   loadDocument?(
     url: string,
-    options?: { fill?: 'default' | 'current' },
+    options?: { fill?: 'default' | 'current'; spatialUnit?: LengthUnit },
   ): Promise<unknown>
   saveVolume?(options: {
     filename?: string
@@ -1089,11 +1096,12 @@ export interface OmeZarrLoaders {
 export type Handler = (params: Record<string, unknown>) => unknown
 export type Handlers = Record<string, Handler>
 
-/**
- * The unit of the scene's world coordinates: that of the first volume that
- * states one, which all volumes share (NIfTI xyzt_units, low 3 bits).
- */
-export function worldUnit(view: Pick<View, 'volumes'>): 'mm' | 'um' | 'm' {
-  const code = (view.volumes[0]?.hdr?.xyzt_units ?? 0) & 7
-  return code === 3 ? 'um' : code === 1 ? 'm' : 'mm'
+/** `mm` in words, to about the voxel size: whole numbers on a head scan. */
+export function mmText(
+  view: Pick<View, 'volumes'>,
+  mm: ArrayLike<number>,
+): string {
+  const voxel = view.volumes[0]?.pixDimsRAS?.[1] || 1
+  const digits = Math.min(9, Math.max(0, Math.ceil(-Math.log10(2 * voxel))))
+  return Array.from(mm, (v) => Number(v.toFixed(digits)) + 0).join(', ')
 }

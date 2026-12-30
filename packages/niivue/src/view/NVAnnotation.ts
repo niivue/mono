@@ -30,7 +30,7 @@ import type {
 import { BACK_PADDING, type GlyphBatch } from '@/view/NVFont'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
 import { explodeOffsetMMAtFrac, renderedExplode } from '@/volume/ChunkExplode'
-import { sceneUnit } from '@/volume/utils'
+import { displayUnit } from '@/volume/utils'
 import type { NVFontRenderer } from './NVFontRenderer'
 import type { BuildLineFn } from './NVLine'
 import {
@@ -342,10 +342,13 @@ export function buildAnnotation3DRenderData(
   }
 }
 
+/** One decimal, or two digits of a size that would read 0. */
+const sizeText = (v: number): string =>
+  v && v < 0.05 ? String(Number(v.toPrecision(2))) : v.toFixed(1)
+
 function formatAnnotationStats(
   stats: AnnotationStats,
-  unit: string,
-  cal: AnnotationCalibration | null,
+  { scale: s, lengthUnit: lu, areaUnit }: AnnotationCalibration,
 ): string[] {
   // Integers exact (uint16 65535 must not read 65540); else 4 significant
   // digits so an SUV of 0.04 does not read 0.0.
@@ -354,21 +357,16 @@ function formatAnnotationStats(
     return [Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(4)))]
   }
   if (stats.angle !== undefined) return [`${stats.angle.toFixed(1)}°`]
-  const s = cal?.scale ?? 1
-  const lu = cal?.lengthUnit ?? unit
   if (stats.length !== undefined) {
-    const len = (stats.length * s).toFixed(1)
+    const len = sizeText(stats.length * s)
     // Bidirectional carries both axes: long (length) + short (shortLength).
     if (stats.shortLength !== undefined) {
-      return [
-        `L: ${len} ${lu}`,
-        `W: ${(stats.shortLength * s).toFixed(1)} ${lu}`,
-      ]
+      return [`L: ${len} ${lu}`, `W: ${sizeText(stats.shortLength * s)} ${lu}`]
     }
     return [`${len} ${lu}`]
   }
   return [
-    `Area: ${(stats.area * s * s).toFixed(1)} ${cal?.areaUnit ?? `${unit}²`}`,
+    `Area: ${sizeText(stats.area * s * s)} ${areaUnit}`,
     `Min: ${stats.min.toFixed(1)}  Max: ${stats.max.toFixed(1)}`,
     `Mean: ${stats.mean.toFixed(1)}  SD: ${stats.stdDev.toFixed(1)}`,
   ]
@@ -720,18 +718,14 @@ const OPEN_ANNOTATION_TOOLS: ReadonlySet<AnnotationTool> = new Set([
  */
 function annotationLabelLines(
   ann: VectorAnnotation,
-  unit: string,
-  cal: AnnotationCalibration | null,
+  cal: AnnotationCalibration,
 ): string[] {
   // Empty text shows a placeholder, so a text annotation stays visible and pickable.
   if (ann.shape?.type === 'text') return [textOf(ann)]
   const text = ann.text ? [ann.text] : []
   if (ann.shape?.type === 'measureLine' && ann.stats?.length !== undefined)
     return text
-  return [
-    ...text,
-    ...(ann.stats ? formatAnnotationStats(ann.stats, unit, cal) : []),
-  ]
+  return [...text, ...(ann.stats ? formatAnnotationStats(ann.stats, cal) : [])]
 }
 
 /**
@@ -749,8 +743,12 @@ function projectAnnotations(
   const shapes: AnnotationScreenShape[] = []
   const annotations = resolveAnnotations(model)
   if (annotations.length === 0) return shapes
-  const unit = sceneUnit(model).label
-  const cal = model.annotationCalibration
+  const { label, mm: unitMM } = displayUnit(model.getVolumes())
+  const cal = model.annotationCalibration ?? {
+    scale: 1 / unitMM,
+    lengthUnit: label,
+    areaUnit: `${label}²`,
+  }
   const anchors = annotations.map(annotationAnchorMM)
   for (const [tileIndex, tile] of screenSlices.entries()) {
     const plane = tilePlane(tile)
@@ -796,10 +794,10 @@ function projectAnnotations(
       const isMeasureLine =
         ann.shape?.type === 'measureLine' && ann.stats?.length !== undefined
       if (isMeasureLine) {
-        shape.length = (ann.stats?.length ?? 0) * (cal?.scale ?? 1)
-        shape.unit = cal?.lengthUnit ?? unit
+        shape.length = (ann.stats?.length ?? 0) * cal.scale
+        shape.unit = cal.lengthUnit
       }
-      const lines = annotationLabelLines(ann, unit, cal)
+      const lines = annotationLabelLines(ann, cal)
       if (shape.isClosed && lines.length > 0) {
         // Hangs below the outline's box (freehand included).
         const [x0, , x1, y1] = polygonBounds(polygons)

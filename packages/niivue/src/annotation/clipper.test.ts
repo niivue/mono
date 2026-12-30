@@ -41,3 +41,13 @@ test('a ring that doubles back on itself is clipped', () => {
   }
   expect(clipperIntersects(a, b)).toBe(false)
 })
+
+// A 0.01 mm grid lost a fifth of this union: 13 um squares on a 0.65 um/px slide.
+test('cell-sized polygons in mm keep their area', () => {
+  const at = (lo: number) => [{ outer: square(lo, lo + 0.013), holes: [] }]
+  const union = polygonBoolean('union', at(0), at(0.0065))
+  expect(clipperRegionArea(union) / (2 * 0.013 ** 2 - 0.0065 ** 2)).toBeCloseTo(
+    1,
+    3,
+  )
+})

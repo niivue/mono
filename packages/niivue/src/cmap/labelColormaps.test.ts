@@ -126,7 +126,7 @@ test('a document embeds a runtime label colormap and restores it by name', async
     colormap: v.colormap,
     right: v.colormapLabel?.labels?.[20000],
   }).toEqual({
-    version: 11,
+    version: 12,
     embedded: expect.arrayContaining(['DocAtlas']),
     savedLut: false,
     colormap: 'DocAtlas',

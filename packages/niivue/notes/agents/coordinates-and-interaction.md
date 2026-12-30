@@ -2,6 +2,10 @@
 
 Moved from `packages/niivue/AGENTS.md`; read it when working on picking, pan/zoom, crosshair moves, drag modes or slice layout. Paths are relative to `packages/niivue`. A section named here but not found lives in another file of this folder (see the topic list in `AGENTS.md`).
 
+## Units
+
+Every `NVImage`, mesh and annotation is in mm: `nii2volume` and the streaming constructor call `normalizeSpatialUnit`, so only readers, writers and raw headers see another unit. `spatialUnit` keeps the file's unit for export (`exportHeader`, converted last) and for labels (`displayUnit`). Drawn widths use `strokeUnitMM`, from the voxel size, so they do not depend on the file's unit. Give a new tolerance or default size as a fraction of the scene, voxel or shape, never as a fixed mm: a slide pixel is 6.5e-4 mm, an EM voxel 4e-6. Two files of the same data share a scene, so a volume's header is cloned before it is edited.
+
 ## Coordinate systems
 
 Two distinct fractional [0..1] spaces — do not conflate:

@@ -15,8 +15,6 @@ import { mat4 } from 'gl-matrix'
  * @returns frame-major samples (nPoints * nFrame), and how many points fell
  *   inside the grid
  */
-const EPS = 1e-4
-
 export function sampleVolumeAtPoints(
   dims: ArrayLike<number>,
   affine: number[][],
@@ -38,6 +36,16 @@ export function sampleVolumeAtPoints(
   const out = new Float32Array(nPoints * nFrame)
   if (!mat4.invert(m as unknown as mat4, affine.flat() as mat4))
     return { values: out, nInside: 0 }
+  // Roundoff of float32 points, in voxels along i, j and k: it grows with the
+  // distance from the origin. Under a half, so a midpoint has both neighbours.
+  const size = [nx, ny, nz, 1]
+  const reach = affine
+    .slice(0, 3)
+    .map((row) => row.reduce((sum, v, c) => sum + Math.abs(v * size[c]), 0))
+  const [ei, ej, ek] = [0, 4, 8].map((r) => {
+    const voxels = reach.reduce((sum, v, c) => sum + v * Math.abs(m[r + c]), 0)
+    return Math.min(0.25, Math.max(1e-4, voxels * 2 ** -22))
+  })
   let nInside = 0
   for (let p = 0, j = 0; p < nPoints; p++, j += 3) {
     const x = points[j]
@@ -48,28 +56,28 @@ export function sampleVolumeAtPoints(
     const fk = m[8] * x + m[9] * y + m[10] * z + m[11]
     // Negated test so NaN coordinates also read 0. Roundoff leaves a point on
     // a voxel plane (a voxel center, a marching-cubes vertex of this grid) a
-    // hair off it: within EPS voxel it is on the plane, so it neither reads a
+    // hair off it: within that roundoff it is on the plane, so it neither reads a
     // neighbour nor falls past the last plane.
     if (
       !(
-        fi >= -EPS &&
-        fj >= -EPS &&
-        fk >= -EPS &&
-        fi <= nx - 1 + EPS &&
-        fj <= ny - 1 + EPS &&
-        fk <= nz - 1 + EPS
+        fi >= -ei &&
+        fj >= -ej &&
+        fk >= -ek &&
+        fi <= nx - 1 + ei &&
+        fj <= ny - 1 + ej &&
+        fk <= nz - 1 + ek
       )
     )
       continue
     nInside++
-    const i0 = Math.floor(fi + EPS)
-    const j0 = Math.floor(fj + EPS)
-    const k0 = Math.floor(fk + EPS)
+    const i0 = Math.floor(fi + ei)
+    const j0 = Math.floor(fj + ej)
+    const k0 = Math.floor(fk + ek)
     // A point on a voxel plane has no neighbour past it, so the last plane
     // never reads outside the grid.
-    const di = fi - i0 > EPS ? 1 : 0
-    const dj = fj - j0 > EPS ? nx : 0
-    const dk = fk - k0 > EPS ? nxy : 0
+    const di = fi - i0 > ei ? 1 : 0
+    const dj = fj - j0 > ej ? nx : 0
+    const dk = fk - k0 > ek ? nxy : 0
     for (let f = 0, v = i0 + j0 * nx + k0 * nxy; f < nFrame; f++, v += nVox) {
       const a = values[v]
       const b = values[v + di]

@@ -68,7 +68,7 @@ import {
   type SourceRestore,
   savedDescriptor,
 } from '@/documentSources'
-import { scaleDocumentWorld } from '@/documentUnits'
+import { scaleAnnotation, scaleDocumentWorld } from '@/documentUnits'
 import {
   createDrawingVolume,
   getDrawingBitmap,
@@ -4554,7 +4554,29 @@ export default class NiiVue extends EventTarget {
     const prepared = await NVModel.prepareVolume(volume)
     // Dropped only by a replace called after this add.
     if (this._loadSeq.volumes > ticket || !isWanted()) return null
-    const added = this.model.addPreparedVolume(prepared)
+    const { model } = this
+    const base = model.volumes[0]
+    const was = spatialUnit(base?.spatialUnit ?? 0).mm
+    const added = model.addPreparedVolume(prepared)
+    const scale = spatialUnit(base?.spatialUnit ?? 0).mm / was
+    if (scale !== 1) {
+      // It gave the background its unit: what was placed on that follows.
+      this._abandonForNewScene()
+      const [x, y, z, zoom] = this.pan2Dxyzmm
+      this.pan2Dxyzmm = [x * scale, y * scale, z * scale, zoom]
+      model.annotations = model.annotations.map((a) =>
+        scaleAnnotation(a, scale),
+      )
+      this._reselectAfterRestore(model.annotations)
+      this._annotationUndoStack.clear()
+      if (model.annotations.length)
+        this.emit('annotationChanged', {
+          action: 'replace',
+          added: [],
+          updated: model.annotations.map((a) => a.id),
+          removed: [],
+        })
+    }
     // Joins its group's pending frame switch; a loadVolumes scene never does.
     const group = added.frameSource?.group
     const pending = group && this._frameRequests.get(group)
@@ -5652,7 +5674,9 @@ export default class NiiVue extends EventTarget {
   private _drawingOn(volumeIndex: number): NVImage | null {
     const { drawingVolume, volumes } = this.model
     return volumeIndex === 0 &&
-      String(drawingVolume?.hdr.affine) === String(volumes[0].hdr.affine)
+      drawingVolume &&
+      validateDrawingDimensions(drawingVolume.hdr.dims, volumes[0].hdr.dims) &&
+      String(drawingVolume.hdr.affine) === String(volumes[0].hdr.affine)
       ? drawingVolume
       : null
   }
@@ -5664,7 +5688,7 @@ export default class NiiVue extends EventTarget {
   ): Promise<void> {
     const volume = this._getVolumeOrThrow(volumeIndex)
     const drawing = this._drawingOn(volumeIndex)
-    const was = { ...drawing } as NVImage
+    const was = drawing ? { ...drawing } : null
     const affine = nextAffine(volume)
     for (const vol of drawing ? [volume, drawing] : [volume]) {
       this._setVolumeAffine(vol, affine)
@@ -5677,7 +5701,7 @@ export default class NiiVue extends EventTarget {
       }
     }
     // The bitmap is in displayed order, which a rotation can change.
-    if (drawing && String(drawing.permRAS) !== String(was.permRAS)) {
+    if (drawing && was && String(drawing.permRAS) !== String(was.permRAS)) {
       const native = reorientDrawingToNative(was, getDrawingBitmap(was))
       // In place: an extension can hold the buffer.
       getDrawingBitmap(drawing).set(reorientDrawingToRAS(drawing, native))
@@ -8624,6 +8648,7 @@ export default class NiiVue extends EventTarget {
           volume.isOrientationUnknown,
         )
         result.spatialUnit = volume.spatialUnit
+        result._isUnitGuess = volume._isUnitGuess
         return result
       }
     }
@@ -10304,7 +10329,7 @@ export default class NiiVue extends EventTarget {
           : documentSpatialUnit(saved, volumes)
         const { mm } = spatialUnit(code)
         scaleDocumentWorld(doc, mm, options?.fill ?? this._settingsFillPolicy)
-        const unit = ({ 0.001: 'um', 1000: 'm' } as const)[mm]
+        const unit = code === 3 ? 'um' : code === 1 ? 'm' : undefined
         if (unit) {
           // Volumes that state no unit were in the scene's too.
           for (const p of volumes)
@@ -10312,6 +10337,7 @@ export default class NiiVue extends EventTarget {
           for (const mesh of meshes) {
             NVMesh.scaleMesh(mesh, mm)
             mesh.spatialUnit = unit
+            mesh._sourceUnit = unit
           }
         }
       }

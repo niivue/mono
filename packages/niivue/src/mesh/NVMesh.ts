@@ -129,6 +129,7 @@ export async function loadMesh(mesh: MeshFromUrlOptions): Promise<NVMeshType> {
   const loaded = await loadMeshData(mesh)
   loaded._fetchedUrl = href
   loaded._sourceName = mesh.name ?? ''
+  loaded._sourceUnit = mesh.spatialUnit ?? 'mm'
   return loaded
 }
 
@@ -289,7 +290,8 @@ async function buildTractMesh(
   mesh: MeshFromUrlOptions,
   tractData: NVTractData,
 ): Promise<NVMeshType> {
-  scaleValues(tractData.vertices, unitMM(mesh.spatialUnit))
+  const scale = unitMM(mesh.spatialUnit)
+  scaleValues(tractData.vertices, scale)
   // Load tract scalar layers (TSF → dpv, TXT → dps)
   if (mesh.layers && mesh.layers.length > 0) {
     await loadTractScalars(tractData, mesh.layers)
@@ -319,6 +321,8 @@ async function buildTractMesh(
   }
   const tractOptions: NVTractOptions = {
     ...defaultTractOptions,
+    // Not scaled up: a tract in metres is still anatomy.
+    fiberRadius: defaultTractOptions.fiberRadius * Math.min(1, scale),
     ...(fixedColor && { fixedColor }),
     ...mesh.tractOptions,
   }

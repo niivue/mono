@@ -9,7 +9,7 @@ import { getDrawingBitmap } from '@/drawing/drawingManager'
 import { invGamma, isPaqd, NiiDataType } from '@/NVConstants'
 import type NVModel from '@/NVModel'
 import type { CinematicOptions, ColorMap, NVImage } from '@/NVTypes'
-import { displayedFrame, getImageDataRAS } from '@/volume/utils'
+import { displayedFrame, getImageDataRAS, voxelSizeMM } from '@/volume/utils'
 import { drawnOpacity, isVolumeDrawn } from './NVVolumeVisibility'
 
 /** Transfer function table: intensity (x) by sqrt-spaced gradient magnitude (y). */
@@ -732,11 +732,12 @@ export function findLabelVolume(volumes: readonly NVImage[]): NVImage | null {
 /** `vol` shares `base`'s RAS voxel grid: its label ids upload as they are. */
 function isOnGrid(vol: NVImage, base: NVImage): boolean {
   const f = vol.frac2mm
+  const slack = 1e-3 * Math.min(1, ...(voxelSizeMM(base) ?? []))
   return (
     !!f &&
     !!base.frac2mm &&
     [1, 2, 3].every((d) => vol.dimsRAS?.[d] === base.dimsRAS?.[d]) &&
-    Array.from(base.frac2mm).every((x, k) => Math.abs(x - f[k]) < 1e-3)
+    Array.from(base.frac2mm).every((x, k) => Math.abs(x - f[k]) < slack)
   )
 }
 

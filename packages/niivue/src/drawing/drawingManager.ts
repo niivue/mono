@@ -17,6 +17,7 @@ export function createDrawingVolume(backgroundVolume: NVImage): NVImage {
   const img = new Uint8Array(nVox3D)
   const drawing = NVVolume.nii2volume(clonedHdr, img, 'drawing')
   drawing.spatialUnit = backgroundVolume.spatialUnit
+  drawing._isUnitGuess = backgroundVolume._isUnitGuess
   drawing.isOrientationUnknown = backgroundVolume.isOrientationUnknown
   return drawing
 }

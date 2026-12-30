@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mat4 } from 'gl-matrix'
+import { mat4, quat } from 'gl-matrix'
 import { addColormap } from '@/cmap/NVCmaps'
 import { NiiDataType, NiiIntentCode, VOLUME_DEFAULTS } from '@/NVConstants'
 import type { ColorMap, NVImage } from '@/NVTypes'
@@ -367,6 +367,20 @@ describe('findLabelVolume', () => {
     // The same grid wins; another grid is used (resampled) only without one.
     expect(findLabelVolume([base, hidden, other, labels])).toBe(labels)
     expect(findLabelVolume([base, other])).toBe(other)
+    // One voxel is far apart for 10 nm voxels too.
+    const nm = (x: number) =>
+      volume(new Float32Array(8), 2, {
+        colormapLabel: lut,
+        pixDimsRAS: [1, 1e-5, 1e-5, 1e-5],
+        frac2mm: mat4.fromRotationTranslationScale(
+          mat4.create(),
+          quat.create(),
+          [x, 0, 0],
+          [2e-5, 2e-5, 2e-5],
+        ),
+      })
+    const aligned = nm(0)
+    expect(findLabelVolume([nm(0), nm(1e-5), aligned])).toBe(aligned)
     // PAQD holds label/probability pairs, not label ids.
     const paqd = volume(new Float32Array(8), 2, {
       colormapLabel: lut,

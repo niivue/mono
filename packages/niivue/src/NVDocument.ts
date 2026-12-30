@@ -113,6 +113,9 @@ import { uniqueVolumeId } from '@/volume/volumeIds'
 //
 // v11: per-item `isLegendVisible` now works and defaults to true; signal
 // `display.showLegend` is `isLegendVisible`. See `upgradeLegendFlags`.
+//
+// v12: world positions are in mm, not in the unit of the scene. See
+// `scaleDocumentWorld`.
 const DOCUMENT_VERSION = NVConstants.NVD_DOCUMENT_VERSION
 
 /**
@@ -413,7 +416,8 @@ export interface SerializeOptions {
    * refetches from the URL — a small, "linked" document. Entries with no
    * linkable URL (drag-dropped files, `blob:`/`data:` URLs) still embed their
    * data so the document always round-trips. Default false (self-contained).
-   * A linked mesh keeps its layers' values embedded; tracts always embed.
+   * A linked mesh keeps its layers' values embedded; tracts, and a mesh whose
+   * `spatialUnit` was changed, always embed.
    *
    * INVARIANT — a linked volume assumes the URL's content is immutable and still
    * matches the in-memory voxels. Linking keys off "has a fetchable URL," NOT off
@@ -580,7 +584,11 @@ export function serialize(
 
     // Tracts always embed: scalars merged into `trx` at load from separate
     // TSF/TXT layer files are not recorded, so a URL reload would drop them.
-    const isUrlLost = isFormatLost(m, NVMesh.meshFormat)
+    // A changed export unit also embeds: reloading the source URL in the new
+    // unit would rescale its geometry.
+    const isUrlLost =
+      isFormatLost(m, NVMesh.meshFormat) ||
+      (m._sourceUnit !== undefined && (m.spatialUnit ?? 'mm') !== m._sourceUnit)
     if (isUrlLost) mesh.url = undefined
     const url =
       m.kind === 'tract' || isUrlLost
@@ -1226,6 +1234,7 @@ export async function prepareMesh(
         perVertexColors,
         layers,
         _sourceName: m.name ?? '',
+        _sourceUnit: m.spatialUnit ?? 'mm',
       }
 
       // Restore tract source data so retessellateTract() works

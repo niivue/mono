@@ -414,6 +414,8 @@ export type NVImage = {
   _labelTable?: ColorTable
   /** @internal The colormap in use when the caller gave none, so a reload may pick again. Runtime-only. */
   _autoColormap?: string
+  /** @internal `spatialUnit` is a guess, which a volume loaded later can correct. Runtime-only. */
+  _isUnitGuess?: boolean
   /** @internal Edited in place since load, so a copy embeds it. Runtime-only. */
   _edited?: boolean
   /**
@@ -622,7 +624,7 @@ export type NVTractData = {
 
 /** Display and tessellation options for tract meshes. */
 export type NVTractOptions = {
-  /** Cylinder radius in mm (default: 0.5) */
+  /** Cylinder radius in mm (default: 0.5, or 0.0005 for a file in um) */
   fiberRadius: number
   /** Number of polygon sides per cylinder ring (default: 7) */
   fiberSides: number
@@ -742,6 +744,7 @@ export type NVMesh = {
   /** @internal See NVImage `_fetchedUrl`, `_sourceName` and `_edited`. Runtime-only. */
   _fetchedUrl?: string
   _sourceName?: string
+  _sourceUnit?: LengthUnit
   _edited?: boolean
   /** Display name */
   name?: string

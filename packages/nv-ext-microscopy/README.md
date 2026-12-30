@@ -33,7 +33,7 @@ await nv.setFrame4D(nv.volumes[0].id, 5) // every channel, read when shown
 - Slices keep the order they were recorded in. The file does not reliably say which end is the top, so a stack may be mirrored in depth.
 - ND2 files from before 2009 need the optional peer dependency `@niivue/dcm2niix`, which decodes JPEG 2000 planes up to 2048 pixels per side.
 - 16-bit color is refused in every format.
-- Lengths are micrometers, or unitless when the file is not calibrated.
+- Headers are in micrometers, which NiiVue converts to mm on loading, or unitless when the file is not calibrated.
 - Only the parts shown are read from a local file; a URL is downloaded whole.
 - An ND2 recording stopped early offers the time points it holds whole. A CZI plane that was not recorded is blank.
 

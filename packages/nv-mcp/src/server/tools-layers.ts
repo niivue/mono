@@ -220,7 +220,7 @@ export const LAYER_SCHEMAS = {
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        'For a tract, only what changes: fiberRadius, fiberSides, minLength, decimation, ' +
+        'For a tract, only what changes: fiberRadius (mm), fiberSides, minLength (mm), decimation, ' +
           'colormap, colormapNegative, colorBy, calMin, calMax, calMinNeg, calMaxNeg, ' +
           'fixedColor, groupColors, visibleGroups. Any other key is refused. colorBy takes direction, ' +
           'global, fixed, or one of the scalars list_meshes reports (dpv:<name>, dps:<name>). ' +

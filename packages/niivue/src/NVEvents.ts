@@ -128,7 +128,7 @@ export type CanvasResizeDetail = { width: number; height: number }
 export type AnnotationChangedDetail = {
   /**
    * What changed the annotations: `draw` a shape the user just finished, `add`
-   * addAnnotation, `replace` replaceAnnotations, `resize` a handle drag, `move` a body drag (Edit), `erase`
+   * addAnnotation, `replace` replaceAnnotations or a volume that calibrates the background, `resize` a handle drag, `move` a body drag (Edit), `erase`
    * an eraser stroke, `text` setAnnotationText, `delete` removeAnnotation(s),
    * `clear`, `undo`, `redo`, `load` loadAnnotationsJSON or a document.
    */

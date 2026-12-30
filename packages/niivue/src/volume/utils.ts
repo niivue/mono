@@ -227,19 +227,8 @@ function scaleHeader(
   })
 }
 
-/**
- * State `vol` in mm, once, and keep the unit its numbers were in as
- * `spatialUnit`, for export. `assumed` is the unit of a volume that states
- * none; without it such a volume keeps its numbers and stays uncalibrated. The
- * header and loaded pose are replaced, not edited: a volume copied from another
- * viewer shares them.
- */
-export function normalizeSpatialUnit(vol: NVImage, assumed = 0): void {
-  const from = spatialCode(vol.hdr.xyzt_units) || assumed
-  if (!from) return
-  vol.spatialUnit ??= from
-  if (spatialCode(vol.hdr.xyzt_units) === NIFTI_UNITS_MM) return
-  const scale = spatialUnit(from).mm
+/** Scale the geometry of `vol`, and state it in mm. */
+function scaleVolume(vol: NVImage, scale: number): void {
   const { originalAffine, originalForms } = vol
   vol.hdr = scaleHeader(vol.hdr, scale, NIFTI_UNITS_MM)
   if (originalAffine) vol.originalAffine = scaleAffine(originalAffine, scale)
@@ -252,6 +241,21 @@ export function normalizeSpatialUnit(vol: NVImage, assumed = 0): void {
   vol.extentsMin = vec3.scale(vec3.create(), vol.extentsMin, scale)
   vol.extentsMax = vec3.scale(vec3.create(), vol.extentsMax, scale)
   initVolumeGeometry(vol)
+}
+
+/**
+ * State `vol` in mm, once, and keep the unit its numbers were in as
+ * `spatialUnit`, for export. `assumed` is the unit of a volume that states
+ * none; without it such a volume keeps its numbers and stays uncalibrated. The
+ * header and loaded pose are replaced, not edited: a volume copied from another
+ * viewer shares them.
+ */
+export function normalizeSpatialUnit(vol: NVImage, assumed = 0): void {
+  const from = spatialCode(vol.hdr.xyzt_units) || assumed
+  if (!from) return
+  vol.spatialUnit ??= from
+  if (spatialCode(vol.hdr.xyzt_units) === NIFTI_UNITS_MM) return
+  scaleVolume(vol, spatialUnit(from).mm)
 }
 
 /** Voxel size, NaN (which matches any) for the thickness of a single slice. */
@@ -298,21 +302,33 @@ export function impliedUnit(hdr: NIFTIHeader, like: NVImage): number {
  * Give each volume that states no unit the one implied by a volume with the
  * same voxel dims: tools such as nibabel drop the unit of a mask. One in the
  * same place is preferred, then one with the same voxel size. Run whenever
- * volumes join, so either may load first.
+ * volumes join, so either may load first: until one in the same place settles
+ * it, the unit is a guess that a later volume can correct.
  */
 export function adoptSpatialUnits(volumes: readonly NVImage[]): void {
   for (const vol of volumes) {
-    if (vol.spatialUnit) continue
+    const had = vol.spatialUnit
+    if (had && !vol._isUnitGuess) continue
     const sameDims = volumes.filter(
       (v) =>
         v.spatialUnit &&
         [1, 2, 3].every((i) => v.hdr.dims[i] === vol.hdr.dims[i]),
     )
-    const like =
-      sameDims.find((v) => matchingUnit(vol.hdr, v.hdr, pose)) ??
-      sameDims.find((v) => matchingUnit(vol.hdr, v.hdr, spacing)) ??
-      sameDims[0]
-    if (like) normalizeSpatialUnit(vol, impliedUnit(vol.hdr, like))
+    const known = sameDims.filter((v) => !v._isUnitGuess)
+    // A guess can start another, but not confirm one.
+    const likes = known.length || had ? known : sameDims
+    if (!likes.length) continue
+    const raw = exportHeader(vol)
+    const match = (of: typeof pose) =>
+      likes.map((v) => matchingUnit(raw, v.hdr, of)).find(Boolean)
+    const placed = match(pose)
+    const unit = placed ?? match(spacing) ?? had ?? likes[0].spatialUnit
+    // A streamed volume's handle cannot follow a correction.
+    vol._isUnitGuess = !(placed && known.length) && !vol.chunkSource
+    if (unit && unit !== had) {
+      vol.spatialUnit = unit
+      scaleVolume(vol, spatialUnit(unit).mm / spatialUnit(had ?? 0).mm)
+    }
   }
 }
 

@@ -460,7 +460,9 @@ export const SETTINGS: readonly Setting[] = [
   }),
   str('annotationActiveGroup', 'The group new annotations go in.'),
   int('annotationActiveLabel', 'The label new annotations carry.', { min: 0 }),
-  num('annotationBrushRadius', 'The radius of the freehand brush.', { min: 0 }),
+  num('annotationBrushRadius', 'The radius of the freehand brush, in mm.', {
+    min: 0,
+  }),
   bool('annotationIsErasing', 'Whether the annotation brush erases.'),
   bool(
     'annotationIsDrawnFromCenter',

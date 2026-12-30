@@ -17,7 +17,10 @@ function scaleLengths<T>(value: T, s: number): T {
   ) as T
 }
 
-function scaleAnnotation(a: VectorAnnotation, s: number): VectorAnnotation {
+export function scaleAnnotation(
+  a: VectorAnnotation,
+  s: number,
+): VectorAnnotation {
   const { slicePosition, anchorMM, polygons, shape, stats } = a
   const out = {
     ...a,

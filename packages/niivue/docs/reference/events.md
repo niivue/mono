@@ -410,7 +410,7 @@ annotations.
 |---|---|
 | `draw` | a shape the user just finished, including a `DRAG_MODE.measurement` or `DRAG_MODE.angle` drag (a `measureLine` or `measureAngle`) |
 | `add` | `addAnnotation` |
-| `replace` | `replaceAnnotations` |
+| `replace` | `replaceAnnotations`, and `addVolume` when it gives the background its unit (every id is in `updated`) |
 | `resize` | a handle drag |
 | `move` | a body drag (`annotationPressMode` `'edit'`) |
 | `erase` | an eraser stroke |

@@ -468,6 +468,28 @@ describe('volume reader headers', () => {
     expect([hdr.pixDims[1], hdr.xyzt_units]).toEqual([1000, 11])
   })
 
+  test('nrrd 2D time series has frames, not slices', async () => {
+    const fields = [
+      'space dimension: 2',
+      'space directions: (2,0) (0,3) none',
+      'space origin: (10,20)',
+      'space units: "mm" "mm"',
+      'kinds: domain domain time',
+      'units: "" "" "ms"',
+    ]
+    const { hdr } = await nrrd.read(
+      nhdr(...fields),
+      'a.nhdr',
+      new ArrayBuffer(24),
+    )
+    expect(hdr.dims.slice(0, 5)).toEqual([4, 4, 3, 1, 2])
+    expect(hdr.pixDims.slice(1, 4)).toEqual([2, 3, 1])
+    expect(hdr.affine.slice(0, 2).map((row) => Math.abs(row[3]))).toEqual([
+      10, 20,
+    ])
+    expect(hdr.xyzt_units).toBe(16 | 2)
+  })
+
   test('nrrd attached header with CRLF line endings', async () => {
     const out = await readNrrd('\r\n')
     // Ten line breaks, each a byte longer.

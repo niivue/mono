@@ -26,6 +26,15 @@ function block(code: number, frames = 1): Uint8Array<ArrayBuffer> {
 const file = (code: number, frames = 1) => ({
   url: new File([block(code, frames)], `${code}.nii`),
 })
+/** A blank image of `size` voxels, the first at x. */
+const grid = (dims: number[], size: number, x: number, code: number) => {
+  const [nx, ny, nz] = dims
+  const affine = [size, 0, 0, x, 0, size, 0, 0, 0, 0, size, 0, 0, 0, 0, 1]
+  const img = new Uint8Array(nx * ny * nz)
+  const sizes = [size, size, size]
+  const bytes = createNiftiArray([nx, ny, nz], sizes, affine, 2, img, code)
+  return { url: new File([new Uint8Array(bytes)], `${nx}-${code}.nii`) }
+}
 const viewer = () => new NiiVue({ backend: 'webgl2' })
 
 /** Export unit, extents, voxel size, origin and qform offset of each volume. */
@@ -125,19 +134,55 @@ test('a mask without a unit takes that of an image of its size, in either order'
     await nv.addVolume(files[1])
     expect(placed(nv)).toEqual([at(UM), at(UM)])
   }
+
+  // Dims, then voxel size, only suggest a unit: a volume in the same place
+  // corrects it, in a drawing and in another viewer's copy too.
+  const cube = [2, 2, 2]
+  for (const spacing of [0.002, 5]) {
+    const nv = viewer()
+    await nv.loadVolumes([grid(cube, 5, 50, 0), grid(cube, spacing, 0, MM)])
+    nv.createEmptyDrawing()
+    const mm = nv.volumes[0].hdr.pixDims[1] / 5
+    const ring = [0, 5, 10].map((x) => ({ x: x * mm, y: (x % 10) * mm }))
+    const shape = {
+      type: 'rectangle' as const,
+      start: { x: 0, y: 0 },
+      end: { x: 10 * mm, y: 5 * mm },
+    }
+    const drawnOn = {
+      ...createAnnotation(1, 'g', 0, 50 * mm, [{ outer: ring, holes: [] }]),
+      shape,
+    }
+    nv.addAnnotation(drawnOn)
+    nv.selectAnnotation(drawnOn.id)
+    const updates: string[][] = []
+    nv.addEventListener('annotationChanged', (e) =>
+      updates.push(e.detail.updated),
+    )
+    nv.pan2Dxyzmm = [50 * mm, 0, 0, 2]
+    const copy = viewer()
+    await copy.loadVolumes([])
+    await copy.addVolume(nv.volumes[0])
+    for (const v of [nv, copy]) {
+      await v.addVolume(grid(cube, 5, 50, UM))
+      expect(v.volumes[0].hdr.affine[0][3]).toBeCloseTo(0.05, 6)
+      const saved = stated(await v.saveVolume({ volumeByIndex: 0 }))
+      expect([saved.units & 7, saved.dx, saved.x]).toEqual([UM, 5, 50])
+    }
+    // What was placed on the background stays there.
+    expect(nv.annotations[0].slicePosition).toBeCloseTo(0.05, 6)
+    expect(nv.annotations[0].polygons[0].outer[2].x).toBeCloseTo(0.01, 6)
+    expect(nv.pan2Dxyzmm[0]).toBeCloseTo(0.05, 6)
+    expect(updates).toEqual([[drawnOn.id]])
+    const handles = nv.model._annotationSelection?.controlPoints ?? []
+    expect(Math.max(...handles.map((p) => p.x))).toBeCloseTo(0.01, 6)
+    const drawn = stated(await nv.saveVolume({ isSaveDrawing: true }))
+    expect([drawn.units & 7, drawn.dx, drawn.x]).toEqual([UM, 5, 50])
+  }
 })
 
 test('an image of unknown unit stays uncalibrated beside others', async () => {
-  const affine = [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1]
-  const bytes = createNiftiArray(
-    [3, 3, 3],
-    [2, 2, 2],
-    affine,
-    2,
-    new Uint8Array(27),
-    0,
-  )
-  const other = { url: new File([new Uint8Array(bytes)], 'other.nii') }
+  const other = grid([3, 3, 3], 2, 0, 0)
   for (const files of [
     [file(UM), other],
     [other, file(UM)],
@@ -164,6 +209,18 @@ test('a drawing is saved in the unit of the image it was drawn on', async () => 
   expect([saved.units & 7, saved.dx, saved.x]).toEqual([UM, 1000, 10000])
   for (const url of [file(MM).url, file(UM).url, new File([blank()], 'm.nii')])
     expect(await nv.loadDrawing(url)).toBe(true)
+
+  // Moving a different-dims background with the same affine does not shift the drawing.
+  const dv = viewer()
+  await dv.loadVolumes([grid([2, 2, 2], 1, 0, MM), grid([3, 2, 2], 1, 0, MM)])
+  dv.createEmptyDrawing()
+  await dv.moveVolumeToBottom(1)
+  await dv.applyVolumeTransform(0, {
+    translation: [10, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  })
+  expect(stated(await dv.saveVolume({ isSaveDrawing: true })).x).toBe(0)
 })
 
 test('a document keeps geometry in mm and each unit, twice over', async () => {
@@ -244,6 +301,39 @@ test('a mesh in um is placed in mm, and its document keeps the unit', async () =
     expect(mesh.spatialUnit).toBe('um')
     expect(mesh.extentsMax[0]).toBeCloseTo(11, 4)
     expect(mesh.positions[1]).toBeCloseTo(20, 4)
+  }
+
+  // Changing export unit via setMesh embeds a linked mesh instead of reloading
+  // the source file in the new unit.
+  const server = serveDevImages({ '/m.obj': new TextEncoder().encode(obj) })
+  try {
+    const nv = viewer()
+    await nv.loadMeshes([{ url: server.url('/m.obj'), spatialUnit: 'um' }])
+    const restored = viewer()
+    await restored.loadDocument(documentFile(nv.serializeDocument()))
+    for (const linked of [nv, restored]) {
+      await linked.setMesh(0, { spatialUnit: 'mm' })
+      const reloaded = viewer()
+      await reloaded.loadDocument(
+        documentFile(linked.serializeDocument({ linkData: true })),
+      )
+      expect(reloaded.meshes[0].spatialUnit).toBe('mm')
+      expect(reloaded.meshes[0].extentsMax[0]).toBeCloseTo(11, 4)
+    }
+  } finally {
+    server.stop()
+  }
+
+  // The default radius shrinks for a tract in um, but does not grow for one in m.
+  const vtk =
+    '# vtk DataFile Version 3.0\ntract\nASCII\nDATASET POLYDATA\nPOINTS 2 float\n0 0 0\n100 0 0\nLINES 1 3\n2 0 1\n'
+  for (const [spatialUnit, radius] of [
+    ['um', 0.0005],
+    ['m', 0.5],
+  ] as const) {
+    const tv = viewer()
+    await tv.loadMeshes([{ url: new File([vtk], 't.vtk'), spatialUnit }])
+    expect(tv.meshes[0].tractOptions?.fiberRadius).toBeCloseTo(radius, 6)
   }
 })
 

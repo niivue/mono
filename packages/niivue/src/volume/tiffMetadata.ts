@@ -72,12 +72,8 @@ export interface ImageJStackInfo {
 /**
  * Length units OME writes, expressed in MICROMETRES.
  *
- * Micrometres, not millimetres, are the working unit for every microscopy
- * volume in this package (see `allenAtlasSpacing`). A 0.65 um pixel expressed
- * in mm is 0.00065, and voxel sizes that small make the scene extents, clip
- * planes and label sizes behave badly; micrometres keep the numbers near 1
- * where the renderer is well conditioned. It is also OME's own default unit,
- * so the common case is an exact passthrough.
+ * Microscopy readers state headers in micrometres (see `allenAtlasSpacing`),
+ * OME's own default unit; NiiVue converts them to mm on loading.
  */
 const UNIT_UM: Record<string, number> = buildUnitTable()
 

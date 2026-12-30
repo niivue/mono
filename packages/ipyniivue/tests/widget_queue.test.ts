@@ -7,6 +7,8 @@ let endAnimation = (_reason: string) => {}
 let endLoad = () => {}
 let endSettle = () => {}
 let undoTop: number | undefined
+let attachFails = false
+let rebuildFails = false
 
 const listeners: Record<string, (e: unknown) => void> = {}
 
@@ -22,7 +24,10 @@ class FakeNiiVue {
   }
   removeEventListener() {}
   attachToCanvas() {
-    return Promise.resolve()
+    return attachFails ? Promise.reject(new Error('no GPU')) : Promise.resolve()
+  }
+  reinitializeView() {
+    return Promise.resolve(!rebuildFails)
   }
   animateTo() {
     log.push('animate:start')
@@ -84,7 +89,10 @@ g.document = {
   createElement: () => ({
     style: {},
     addEventListener() {},
-    appendChild() {},
+    appendChild(child: unknown) {
+      Object.assign(this, { firstChild: child })
+    },
+    getContext: () => ({ getExtension: () => ({ loseContext() {} }) }),
   }),
 }
 g.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0)
@@ -101,7 +109,12 @@ function fakeModel() {
     _viewer_id: crypto.randomUUID(),
   }
   const handlers: Record<string, Handler[]> = {}
-  const responses: { req_id: number; ok: boolean; result?: unknown }[] = []
+  const responses: {
+    req_id: number
+    ok: boolean
+    result?: unknown
+    error?: string
+  }[] = []
   const events: [string, unknown][] = []
   const details: Record<string, unknown> = {}
   let seq = 0
@@ -125,9 +138,10 @@ function fakeModel() {
       handlers[evt].push(h)
     },
     off() {},
-    send: (cmd: string, args: unknown[] = []) => {
+    send: (cmd: string, args: unknown[] = [], awaited = true) => {
       seq++
-      values._msg_inbox = [{ seq, body: { cmd, args, req_id: seq } }]
+      const body = awaited ? { cmd, args, req_id: seq } : { cmd, args }
+      values._msg_inbox = [{ seq, body }]
       for (const h of handlers['change:_msg_inbox'] ?? []) h()
       return seq
     },
@@ -261,4 +275,81 @@ test('messages wait in the outbox until Python acknowledges them', async () => {
   model.set('_msg_outbox_ack', 2e6) // by another page showing this widget
   listeners.locationChange?.({ detail: 4 })
   expect(model.get('_msg_outbox')).toMatchObject([{ seq: 2e6 + 1 }])
+})
+
+// Review of #1105: Jupyter closes the connection on a message over 10 MiB, and
+// the event would travel again with every later message.
+test('an event too large to send is dropped, and later replies still go', async () => {
+  const { model, responses, details } = await mounted()
+  listeners.volumeLoaded?.({ detail: '\u00e9'.repeat(6e6) }) // 12 MB as UTF-8
+  expect(details.volumeLoaded).toBeUndefined()
+  const id = model.send('setOpacity', [0, 0.5])
+  await tick()
+  expect(responses).toContainEqual({
+    kind: 'response',
+    req_id: id,
+    ok: true,
+    result: null,
+  })
+})
+
+// Review of #1105: the first attach was tried once, whatever happened to it.
+test('a failed first attach is tried again on the next view', async () => {
+  const fake = fakeModel()
+  await widget.initialize({ model: fake.model })
+  const render = () =>
+    widget.render({ model: fake.model, el: { appendChild() {} } })
+  attachFails = true
+  await expect(render()).rejects.toThrow('no GPU')
+  attachFails = false
+  await render()
+  const id = fake.model.send('__ready__')
+  await tick()
+  expect(fake.responses).toMatchObject([{ req_id: id, ok: true }])
+})
+
+// Review of #1105: a closed viewer gives up its GPU context after a second.
+test('a closed viewer answers awaited calls, keeps the rest, and retries a failed rebuild', async () => {
+  const realSetTimeout = globalThis.setTimeout
+  const sleep = (ms: number) => new Promise((r) => realSetTimeout(r, ms))
+  // 100 times faster than the widget asks for.
+  g.setTimeout = (cb: () => void, ms = 0) => realSetTimeout(cb, ms / 100)
+  try {
+    log.length = 0
+    const { model, responses } = fakeModel()
+    await widget.initialize({ model })
+    const el = { appendChild() {}, textContent: '' }
+    const render = () => widget.render({ model, el })
+    const close = await render()
+    close()
+    await sleep(30)
+
+    // Python's set_opacity() is fire-and-forget: it waits for the next view.
+    model.send('setOpacity', [0, 0.5], false)
+    const closedId = model.send('getOpacity')
+    await sleep(20)
+    expect(responses).toEqual([]) // the next cell may be about to show it
+    await sleep(80)
+    expect(responses).toMatchObject([{ req_id: closedId, ok: false }])
+    expect(responses[0].error).toContain('closed')
+
+    rebuildFails = true
+    await render()
+    expect(el.textContent).toContain('could not')
+    expect(log).toEqual([])
+
+    rebuildFails = false
+    const id = model.send('__ready__')
+    await render()
+    await sleep(100)
+    expect(log).toEqual(['setOpacity'])
+    // One reply each: the closed-viewer timer must not answer a second time.
+    expect(responses).toMatchObject([
+      { req_id: closedId, ok: false },
+      { req_id: id, ok: true },
+    ])
+  } finally {
+    g.setTimeout = realSetTimeout
+    rebuildFails = false
+  }
 })

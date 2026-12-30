@@ -281,6 +281,7 @@ const createState = () => {
     mountedResolve,
     mountedPromise,
     commandQueue: Promise.resolve(),
+    awaited: new Set(), // not started, and Python waits for a reply
     lastInboxSeq: 0,
     attached: null,
     hasAttached: false,
@@ -398,11 +399,19 @@ async function initialize({ model }) {
   // page showing this widget may have raised.
   let outbox = []
   let outboxSeq = 0
+  const sizes = new WeakMap()
+  // Returns false for a body that is too large. Jupyter closes the kernel
+  // connection on a message over 10 MiB, and every waiting item travels in
+  // one message. Errors are small and always go.
   const sendToPython = (body, latest = false) => {
     try {
       const ack = model.get("_msg_outbox_ack") || 0
       const last = outbox.findLastIndex((m) => !m.latest)
-      outbox = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
+      const waiting = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
+      sizes.set(body, new TextEncoder().encode(JSON.stringify(body)).length)
+      const total = waiting.reduce((n, m) => n + sizes.get(m.body), sizes.get(body))
+      if (total > 10e6 && body.kind !== "error" && body.ok !== false) return false
+      outbox = waiting
       outboxSeq = Math.max(outboxSeq, ack) + 1
       outbox.push({ seq: outboxSeq, latest, body })
       model.set("_msg_outbox", [...outbox])
@@ -411,12 +420,13 @@ async function initialize({ model }) {
       console.warn("ipyniivue: outbox write failed:", err)
     }
   }
-  // Jupyter closes the kernel connection on a message over 10 MiB, and every
-  // waiting item travels in one message.
-  const fitsOutbox = (body) => {
-    const ack = model.get("_msg_outbox_ack") || 0
-    return JSON.stringify([...outbox.filter((m) => m.seq > ack), body]).length < 10e6
-  }
+  // Do not leave Python waiting on a closed viewer that may never be shown
+  // again. The delay is for a cell that sends a command, then shows it.
+  state.failIfClosed = (msg) => setTimeout(() => {
+    if (!state.released || !state.awaited.delete(msg)) return
+    const error = "the viewer is closed; display it again first"
+    sendToPython({ kind: "response", req_id: msg.req_id, ok: false, error })
+  }, 5000)
   // Colab drops what a Python background task sends once its cell has ended,
   // but not what Python sends while handling a message: so ask for it.
   const colabPoll = globalThis.google?.colab && setInterval(() => {
@@ -465,13 +475,13 @@ async function initialize({ model }) {
       const body = { kind: "response", req_id: reqId, ok }
       if (ok) body.result = payload
       else body.error = String(payload)
-      if (ok && !fitsOutbox(body)) {
+      if (sendToPython(body) === false) {
         respond(false, "result is too large to send to Python (10 MB limit, about 7 MB of bytes, shared by waiting results)")
-        return
       }
-      sendToPython(body)
     }
     await state.mountedPromise
+    // failIfClosed answered it.
+    if (reqId !== null && !state.awaited.delete(msg)) return
     if (msg.cmd === "__ready__") {
       if (reqId !== null) respond(true, true)
       return
@@ -641,6 +651,10 @@ async function initialize({ model }) {
     }
   }
   const cmdHandler = (msg, buffers) => {
+    if (msg?.req_id != null) {
+      state.awaited.add(msg)
+      if (state.released) state.failIfClosed(msg)
+    }
     state.commandQueue = state.commandQueue
       .then(() => runCommand(msg, buffers))
       .catch((err) => {
@@ -799,7 +813,10 @@ async function initialize({ model }) {
       if (subscribedEvents === null || subscribedEvents.has(eventName)) {
         let detail = null
         try { detail = toJsonSafe(e && e.detail) } catch {}
-        sendToPython({ kind: "event", name: eventName, detail }, isHighFreq)
+        if (sendToPython({ kind: "event", name: eventName, detail }, isHighFreq) === false) {
+          console.warn("ipyniivue: " + eventName + " event is too large to send to Python")
+          if (mirrored) model.save_changes()
+        }
       } else if (mirrored) {
         try { model.save_changes() } catch {}
       }
@@ -869,6 +886,10 @@ async function render({ model, el }) {
   }
   el.appendChild(state.box)
   state.views.push(el)
+  const removeView = () => {
+    state.views.splice(state.views.indexOf(el), 1)
+    state.views.at(-1)?.appendChild(state.box)
+  }
   // One animation frame for layout to measure the parent.
   await new Promise((r) => requestAnimationFrame(() => r()))
 
@@ -876,13 +897,25 @@ async function render({ model, el }) {
     // Not restoreContext(): NiiVue takes that for a GPU failure and stops
     // rebuilding after two.
     state.released = false
-    await nv.reinitializeView()
+    if (!(await nv.reinitializeView())) {
+      state.released = true
+      state.awaited.forEach(state.failIfClosed)
+      removeView()
+      el.textContent = "NiiVue could not redraw this viewer. Display it again to retry."
+      return
+    }
     state.mountedResolve?.()
   }
   // Only the first render performs the attach + seed. Subsequent
   // views reuse it.
   state.attached ??= nv.attachToCanvas(state.box.firstChild)
-  await state.attached
+  try {
+    await state.attached
+  } catch (err) {
+    state.attached = null
+    removeView()
+    throw err
+  }
   if (!state.hasAttached) {
     state.hasAttached = true
     refreshLinksTo(model.get("_viewer_id"))
@@ -931,8 +964,7 @@ async function render({ model, el }) {
     }
   }
   return () => {
-    state.views.splice(state.views.indexOf(el), 1)
-    state.views.at(-1)?.appendChild(state.box)
+    removeView()
     // Rerunning a cell drops its view but Python keeps the old widget. Free
     // the GPU: browsers allow about 16 WebGL contexts, then blank the oldest.
     // NiiVue rebuilds the scene if the widget is shown again.
@@ -945,6 +977,7 @@ async function render({ model, el }) {
       state.released = true
       // Commands wait for the next view, as they did for the first.
       state.mountedPromise = new Promise((r) => { state.mountedResolve = r })
+      state.awaited.forEach(state.failIfClosed)
     }, 1000)
   }
 }

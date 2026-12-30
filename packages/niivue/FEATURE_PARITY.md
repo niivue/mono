@@ -198,7 +198,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Clip plane color | ✅ | `clipPlaneColor` property |
 | Clip plane cutaway | ✅ | `isClipPlaneCutaway` property |
 | `setClipPlane` / `setClipPlanes` (up to 6) | ✅ | `setClipPlane`, `setClipPlanes`, `setClipPlaneDepthAziElev` |
-| Keyboard/mouse clip plane interaction | ✅ | As 0.x: `C` cycles the active plane through presets, scrolling over the render moves its depth, a right drag turns it. The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable). The keys, and H/J/K/L and Ctrl+U/D, need `isKeyboardShortcutEnabled` (off by default; 0.x was on) |
+| Keyboard/mouse clip plane interaction | ✅ | `C` cycles the active plane through presets, as 0.x. With `renderDragMode = 'clipPlane'` a drag turns the plane and the wheel or a pinch moves its depth; otherwise they move the camera (0.x moved a visible plane with the wheel and a right drag). The next plane is `A` (0.x `P`), and the keys are fixed (0.x `clipPlaneHotKey`/`cycleClipPlaneHotKey` were configurable). The keys, and H/J/K/L and Ctrl+U/D, need `isKeyboardShortcutEnabled` (off by default; 0.x was on) |
 
 ## 14. Drawing & Segmentation
 

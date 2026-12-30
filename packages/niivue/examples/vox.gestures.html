@@ -22,7 +22,7 @@
         <option value="magnify" title="A lens follows the pointer (touch: drag it, pinch to zoom); a click or tap ends it">magnify</option>
       </select>
       &nbsp;
-      <label for="secondaryDrag">Secondary (right)</label>
+      <label for="secondaryDrag" title="On 2D slices. On the 3D render, a right drag always rotates the view.">Right drag (mouse only)</label>
       <select id="secondaryDrag">
         <option value="1">contrast</option>
         <option value="2">measurement</option>
@@ -38,12 +38,22 @@
       </select>
       &nbsp;
       <select id="sliceType">
-        <option value="0" selected>Axial</option>
+        <option value="0">Axial</option>
         <option value="1">Coronal</option>
         <option value="2">Sagittal</option>
         <option value="4">Render</option>
-        <option value="3">A+C+S+R</option>
+        <option value="3" selected>A+C+S+R</option>
       </select>
+      &nbsp;
+      <label for="renderDrag">3D gestures</label>
+      <select id="renderDrag">
+        <option value="match">Camera</option>
+        <option value="clipPlane" selected>Clip plane</option>
+      </select>
+      <label for="clipCheck">Clip plane</label>
+      <input type="checkbox" id="clipCheck" checked />
+      <label for="clipDepth">Depth</label>
+      <input type="range" id="clipDepth" min="-0.99" max="0.99" step="0.01" value="0.1" />
       &nbsp;
       <button type="button" id="clearRulersBtn" title="Erase completed distance measurements only">Clear Rulers</button>
       <button type="button" id="clearAnglesBtn" title="Erase completed angles only">Clear Angles</button>
@@ -58,6 +68,7 @@
     <main id="canvas-container">
       <canvas id="gl1"></canvas>
     </main>
+    <div id="gestureHint"></div>
     <footer id="location">&nbsp;</footer>
     <script type="module" src="vox.gestures.js"></script>
   </body>

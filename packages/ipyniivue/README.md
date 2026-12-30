@@ -4,9 +4,9 @@ View medical images, meshes and tractography in Python notebooks with
 [NiiVue](https://niivue.com). Works in JupyterLab, VS Code, Google Colab and
 marimo.
 
-[![Slices and a tract in a notebook](https://niivue.com/docs/img/gallery/python-layout.webp)](https://niivue.com/docs/gallery/#python)
+[![Slices and a tract in a notebook](https://niivue.com/docs/img/gallery/python-layout.webp)](https://niivue.com/docs/notebooks/)
 
-**[Python examples](https://niivue.com/docs/gallery/#python)** |
+**[Python examples](https://niivue.com/docs/notebooks/)** |
 **[Documentation](https://niivue.com/docs/packages/ipyniivue/)**
 
 ## Install

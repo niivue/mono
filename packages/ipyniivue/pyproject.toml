@@ -22,7 +22,7 @@ dependencies = [
 
 [project.urls]
 Documentation = "https://niivue.com/docs/packages/ipyniivue/"
-Gallery = "https://niivue.com/docs/gallery/#python"
+Gallery = "https://niivue.com/docs/notebooks/"
 Source = "https://github.com/niivue/mono/tree/main/packages/ipyniivue"
 Issues = "https://github.com/niivue/mono/issues"
 

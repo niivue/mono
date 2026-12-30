@@ -18,6 +18,7 @@ export function bindGradOpacityControls(
   // Depth 2 is the "no clip" sentinel; 0.35/290/0 opens the left hemisphere.
   clipCheck.onclick = function () {
     nv.setClipPlane([this.checked ? 0.35 : 2, 290, 0])
+    nv.renderDragMode = this.checked ? 'clipPlane' : 'match'
   }
   return () => {
     opacitySlider.oninput()

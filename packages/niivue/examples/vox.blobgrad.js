@@ -177,11 +177,14 @@ backCheck.onclick = function () {
   for (const nv of both) nv.setVolume(0, { opacity: this.checked ? 1 : 0 })
 }
 // A depth of 2 is the "no clip" sentinel (the shaders read clipPlane.a > 1 as
-// off); 0 puts the plane through the centre of the scene. Right-dragging the
-// render moves it from there, and clipPlane is in the broadcast set so both
-// instances stay on the same cut.
+// off); 0 puts the plane through the centre of the scene. Gestures
+// on the render move it from there, and clipPlane is in the broadcast set so
+// both instances stay on the same cut.
 clipCheck.onclick = function () {
-  for (const nv of both) nv.setClipPlane([this.checked ? 0 : 2, 180, 20])
+  for (const nv of both) {
+    nv.setClipPlane([this.checked ? 0 : 2, 180, 20])
+    nv.renderDragMode = this.checked ? 'clipPlane' : 'match'
+  }
   clipOverlayCheck.disabled = !this.checked
 }
 // clipPlaneOverlay decides whether the optional passes (overlay, drawing) are

@@ -60,25 +60,43 @@ shape labels then draw outlined and unboxed too, at `rulerFontSize`).
 `rulerFontSize` sizes the length label in CSS px, tick numbers half that (0,
 the default, follows the UI font).
 
-Drag modes apply to 2D slices. In the 3D render, a left drag rotates the
-view (or pans it when the primary mode is `pan`, and zooms it when it is
-`slicer3D`), a right drag turns the active clip plane, and a double-click
-moves the crosshair to the surface under the pointer. Set `renderDragMode` to
-`'rotate'`, `'pan'` or `'zoom'` to fix the render's left drag apart from the
-2D mode, for example to pan slices while the render still rotates; the
-default `'match'` follows `primaryDragMode`. With `isYoked3DTo2DZoom`, a render
-zoom drag zooms the slices too.
+Drag modes apply to 2D slices. The 3D render has its own gestures.
+
+## Gestures on the 3D render
+
+`renderDragMode` chooses what a drag, the wheel and a pinch move: the camera
+(the default) or the active [clip plane](/guide/clip-planes/).
+
+| Gesture | Camera | `'clipPlane'` |
+| --- | --- | --- |
+| Left or one-finger drag | Rotates the view | Turns the plane |
+| Wheel, trackpad or two-finger pinch | Zooms | Moves the plane's depth |
+| Right drag (mouse only) | Rotates the view | Rotates the view |
+
+```js
+nv.setClipPlane([0.1, 180, 20])
+nv.renderDragMode = 'clipPlane' // 'match' returns to the camera
+```
+
+With `'match'`, the default, the left drag pans the view when `primaryDragMode`
+is `pan` and zooms it when that is `slicer3D`. Set `'rotate'`, `'pan'` or
+`'zoom'` to fix it apart from the 2D mode, for example to pan slices while the
+render still rotates. In `'clipPlane'` mode with no plane on, these gestures do
+nothing. With a drawing or annotation tool on, a right drag on an exploded
+volume draws; Alt + right drag rotates.
+
+A double-click moves the crosshair to the surface under the pointer. With
+`isYoked3DTo2DZoom`, zooming the render zooms the slices too.
 
 ## Wheel and touch
 
 On a 2D slice, the scroll wheel steps through slices. If either drag mode is
 `pan` or `roiSelection`, the wheel zooms instead, anchored at the crosshair (set
-`wheelZoomAnchor = 'pointer'` to zoom about the pointer). Over the render, the
-wheel moves the active clip plane (see [Clip planes](/guide/clip-planes/)). On a
-touch screen, a two-finger pinch zooms.
+`wheelZoomAnchor = 'pointer'` to zoom about the pointer). A pinch on a
+touch screen or trackpad zooms the slices in any mode.
 
 The old package's `setMouseEventConfig` and `setTouchEventConfig` are not
-ported, so you cannot remap buttons or gestures beyond the two drag modes.
+ported, so you cannot remap buttons or gestures beyond these modes.
 
 ## Keyboard
 
@@ -141,5 +159,6 @@ values from `locationChange`.
 
 ## See also
 
-- [Gestures](/gallery/vox-gestures/): both drag modes, measurements and angles.
+- [Gestures](/gallery/vox-gestures/): drag modes, camera and clip plane gestures, measurements
+  and angles.
 - [Events](/gallery/vox-events/): a live log of every event a viewer fires.

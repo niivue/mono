@@ -380,7 +380,7 @@ labelSelect.onchange = () => {
 labelSelect.onchange()
 
 // Clip presets from vox.clip.html: [depth, azimuth, elevation] per plane.
-// Depth > 1 disables a plane. Right-drag on the render also moves plane 0.
+// Depth > 1 disables a plane.
 const CLIP_PRESETS = [
   [[2, 180, 20]],
   [[0.1, 180, 20]],
@@ -417,6 +417,7 @@ const CLIP_PRESETS = [
 ]
 clipSelect.onchange = () => {
   nv1.setClipPlanes(CLIP_PRESETS[clipSelect.selectedIndex])
+  nv1.renderDragMode = clipSelect.selectedIndex ? 'clipPlane' : 'match'
 }
 cutawayCheck.onchange = () => {
   nv1.isClipPlaneCutaway = cutawayCheck.checked

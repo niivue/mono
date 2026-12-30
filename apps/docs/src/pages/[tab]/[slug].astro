@@ -7,7 +7,7 @@ import { examplesBase, repoUrl, withBase } from '../../site'
 
 export async function getStaticPaths() {
   return (await getCollection('gallery')).map((entry) => ({
-    params: { slug: entry.id },
+    params: { tab: entry.data.tab, slug: entry.id },
     props: { example: entry.data },
   }))
 }
@@ -15,7 +15,7 @@ export async function getStaticPaths() {
 type Props = { example: CollectionEntry<'gallery'>['data'] }
 
 const { example } = Astro.props
-const notebook = !example.page
+const notebook = example.tab === 'notebooks'
 const live = new URL(example.page, examplesBase).href
 const source = `${repoUrl}/blob/main/${example.source}`
 const colab = source.replace(
@@ -35,9 +35,17 @@ const lang = (name: string) =>
   }}
 >
   <nav class="crumbs" aria-label="Breadcrumb">
-    <a href={withBase('gallery/')}>Gallery</a>
-    <span aria-hidden="true">/</span>
-    <span>{example.section}</span>
+    {
+      notebook ? (
+        <a href={withBase('notebooks/')}>Notebooks</a>
+      ) : (
+        <>
+          <a href={withBase('gallery/')}>Gallery</a>
+          <span aria-hidden="true">/</span>
+          <span>{example.section}</span>
+        </>
+      )
+    }
   </nav>
   {example.summary && <p>{example.summary}</p>}
   <div class="nv-viewer not-content">

@@ -684,10 +684,10 @@ async function main(): Promise<void> {
       : VOLUME_RENDER_MODE.COMPOSITE
   })
   // Clip plane through the stack; depth 2 is niivue's "no clip" sentinel.
-  // Right-dragging the 3D view repositions the plane once one is active.
   els.clip.addEventListener('change', () => {
     if (!nv) return
     nv.setClipPlane(els.clip.checked ? [0.1, 270, 0] : [2, 0, 0])
+    nv.renderDragMode = els.clip.checked ? 'clipPlane' : 'match'
   })
   els.alpha2d.addEventListener('change', () => {
     if (!nv) return

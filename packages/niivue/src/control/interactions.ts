@@ -28,6 +28,7 @@ import {
   clampScale3D,
   type Pinch,
   pinchCamera,
+  pinchClipDepth,
   yokedZoom2D,
 } from '@/control/pinchZoom'
 import { resolveWheelZoomAnchorMM } from '@/control/wheelZoomAnchor'
@@ -1149,7 +1150,7 @@ function bidirectionalPreview(ctrl: NiiVue, cursor: AnnotationPoint): void {
     : null
 }
 
-/** `renderDragMode` values other than 'match', as the drag mode they act as. */
+/** The fixed camera `renderDragMode` values, as the drag mode they act as. */
 const RENDER_DRAG = {
   rotate: DRAG_MODE.none,
   pan: DRAG_MODE.pan,
@@ -2069,7 +2070,6 @@ function pinchPointer(
   if (phase === 'move' && !touches.has(evt.pointerId)) return false
   touches.set(evt.pointerId, [evt.clientX, evt.clientY])
   if (touches.size !== 2) return _pinches.has(ctrl)
-  const scene = ctrl.model.scene
   if (phase === 'down') {
     const [a, b] = [...touches.values()]
     const px = clientToBoundsPixel(ctrl, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -2089,21 +2089,47 @@ function pinchPointer(
       if (!penPoints.length) ctrl._annotationPolyPoints = null
       updateMultiClickPreview(ctrl, null)
     }
-    _pinches.set(ctrl, {
-      distance: touchDistance(touches),
-      pan: [...scene.pan2Dxyzmm],
-      scale: scene.scaleMultiplier,
-      anchorMM: hit.isRender
-        ? null
-        : resolveWheelZoomAnchorMM(ctrl, px[0], px[1], hit),
-    })
+    _pinches.set(
+      ctrl,
+      startPinch(ctrl, touchDistance(touches), px[0], px[1], hit),
+    )
     return true
   }
   const pinch = _pinches.get(ctrl)
   if (!pinch) return false
+  applyPinch(ctrl, pinch, touchDistance(touches))
+  return true
+}
+
+function startPinch(
+  ctrl: NiiVue,
+  distance: number,
+  px: number,
+  py: number,
+  hit: ViewHitTest,
+): Pinch {
+  const { scene } = ctrl.model
+  return {
+    distance,
+    pan: [...scene.pan2Dxyzmm],
+    scale: scene.scaleMultiplier,
+    anchorMM: hit.isRender ? null : resolveWheelZoomAnchorMM(ctrl, px, py, hit),
+  }
+}
+
+function applyPinch(ctrl: NiiVue, pinch: Pinch, distance: number): void {
+  if (!pinch.anchorMM && movesClipPlane(ctrl)) {
+    const ratio = distance / pinch.distance
+    pinch.distance = distance
+    moveActiveClip(ctrl, (dae) => {
+      dae[0] = pinchClipDepth(dae[0], ratio)
+    })
+    return
+  }
+  const scene = ctrl.model.scene
   const camera = pinchCamera(
     pinch,
-    touchDistance(touches),
+    distance,
     ...NVSliceLayout.zoomExtents(ctrl.model, ctrl.view?.screenSlices),
     ctrl.model.interaction.isYoked3DTo2DZoom,
   )
@@ -2116,7 +2142,38 @@ function pinchPointer(
     emitScaleMultiplierChange(ctrl)
   }
   ctrl.drawScene()
-  return true
+}
+
+/** Whether render gestures move the clip plane rather than the camera. */
+const movesClipPlane = (ctrl: NiiVue): boolean =>
+  ctrl.model.interaction.renderDragMode === 'clipPlane'
+
+/** Edit the active clip plane's angles and depth, unless it is off. */
+function moveActiveClip(
+  ctrl: NiiVue,
+  edit: (dae: [number, number, number]) => void,
+): void {
+  const dae = ctrl.getClipPlaneDepthAziElev(ctrl.activeClipPlaneIndex)
+  if (Math.abs(dae[0]) >= 1) return
+  edit(dae)
+  ctrl.setClipPlaneDepthAziElev(...dae, ctrl.activeClipPlaneIndex)
+}
+
+/** Zoom the render to `scale`; yoked, the slices zoom by the same ratio. */
+function zoomRender(ctrl: NiiVue, scale: number): void {
+  const { scene, interaction } = ctrl.model
+  const scaleBefore = scene.scaleMultiplier
+  scene.scaleMultiplier = clampScale3D(scale, scaleBefore)
+  emitScaleMultiplierChange(ctrl)
+  if (interaction.isYoked3DTo2DZoom) {
+    scene.pan2Dxyzmm[3] = yokedZoom2D(
+      scene.pan2Dxyzmm[3],
+      scaleBefore,
+      scene.scaleMultiplier,
+    )
+    emitPan2DChange(ctrl)
+  }
+  ctrl.drawScene()
 }
 
 /**
@@ -2477,7 +2534,7 @@ export function initInteraction(ctrl: NiiVue): void {
     ctrl.activeTileHit = ctrl.view?.hitTest(px, py) ?? null
     // Freehand vector (SVG) drawing directly on the exploded blocks: a RIGHT-drag
     // in vector (annotation) mode picks block points along the drag and, on
-    // release, commits them as a slice annotation. Checked before the clip-plane
+    // release, commits them as a slice annotation. Checked before the render
     // path so right-drag draws the vector shape.
     {
       const annVol = ctrl.model.getVolumes()[0]
@@ -2491,7 +2548,7 @@ export function initInteraction(ctrl: NiiVue): void {
         !ctrl.model.annotation.isErasing &&
         ctrl.activeTileHit?.isRender &&
         evt.button === 2 &&
-        // Alt+right-drag rotates the clip plane instead of drawing, so both are
+        // Alt+right-drag rotates the view instead of drawing, so both are
         // usable without leaving the draw mode (Shift is reserved for the context
         // menu). Plain right-drag draws.
         !evt.altKey &&
@@ -2501,7 +2558,7 @@ export function initInteraction(ctrl: NiiVue): void {
         // The block-face math builds axis-aligned mm planes from a block's mm AABB,
         // which only matches the visible face for an axis-aligned volume. On an
         // oblique/sheared volume the face would be wrong, so don't intercept —
-        // right-drag falls through to clip-plane rotation. (Arbitrary-plane
+        // right-drag falls through to rotation. (Arbitrary-plane
         // annotations are a tracked follow-up.)
         isMatRASAxisAligned(annVol.matRAS as Float32Array)
       ) {
@@ -2522,8 +2579,8 @@ export function initInteraction(ctrl: NiiVue): void {
     // block the pick ray hits, leaving left-drag free to rotate the camera.
     // Depth-pick can't see the explode (it ray-marches the un-exploded single
     // texture), so we CPU-ray-cast the exploded chunk AABBs. Only intercept when
-    // the active volume is actually exploded, so right-drag still adjusts the
-    // clip plane otherwise.
+    // the active volume is actually exploded, so right-drag still rotates the
+    // view otherwise.
     {
       const drawVol = ctrl.model.getVolumes()[0]
       if (
@@ -2531,7 +2588,7 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl.model.drawingVolume &&
         ctrl.activeTileHit?.isRender &&
         evt.button === 2 &&
-        // Alt+right-drag rotates the clip plane instead of painting (see above).
+        // Alt+right-drag rotates the view instead of painting (see above).
         !evt.altKey &&
         drawVol?.matRAS &&
         drawVol.chunkPlan &&
@@ -2555,7 +2612,7 @@ export function initInteraction(ctrl: NiiVue): void {
         ctrl._draw3DNeedsUndo = true
         const painted = draw3DOnExplodedBlock(ctrl, drawVol, true)
         // Begin a continuous 3D stroke: capture the pointer and mark the drag as
-        // a 3D-draw so pointermove paints instead of rotating the clip plane.
+        // a 3D-draw so pointermove paints instead of rotating the view.
         ctrl._draw3DActive = true
         ctrl._draw3DLastVoxel = painted
         startAnnotationDrag(ctrl, evt)
@@ -3283,8 +3340,8 @@ export function initInteraction(ctrl: NiiVue): void {
     ctrl.lastPointerX = evt.clientX
     ctrl.lastPointerY = evt.clientY
     // 3D vector drag on exploded blocks: re-hit-test and accumulate the picked
-    // block point (mm) into the freehand path. Runs before the clip-plane branch
-    // so a vector drag draws instead of rotating the clip plane. Gated on the
+    // block point (mm) into the freehand path. Runs before the render drag
+    // so a vector drag draws instead of rotating the view. Gated on the
     // live mode (mirroring the raster drag branch below) so disabling annotation
     // mid-drag stops extending the path.
     if (ctrl._annotation3DActive && ctrl.model.annotation.isEnabled) {
@@ -3318,8 +3375,8 @@ export function initInteraction(ctrl: NiiVue): void {
     }
     // 3D drawing drag on exploded blocks: re-hit-test at the current pointer and
     // paint (pen or eraser) the block the ray now hits, connecting to the last
-    // painted voxel. Runs before the render-tile clip-plane branch so a 3D-draw
-    // drag paints instead of rotating the clip plane.
+    // painted voxel. Runs before the render drag so a 3D-draw
+    // drag paints instead of rotating the view.
     if (ctrl._draw3DActive && ctrl.model.draw.isEnabled) {
       const drawVol = ctrl.model.getVolumes()[0]
       const moveHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
@@ -3584,7 +3641,7 @@ export function initInteraction(ctrl: NiiVue): void {
       return
     }
     // 2D slice tiles: dispatch through drag mode system. None does nothing
-    // here: it must not fall through to the 3D rotate and clip below.
+    // here: it must not fall through to the 3D handling below.
     if (ctrl.activeTileHit && !ctrl.activeTileHit.isRender) {
       if (ctrl._activeDragMode === DRAG_MODE.none) return
       const sliceHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
@@ -3628,29 +3685,23 @@ export function initInteraction(ctrl: NiiVue): void {
       }
       return
     }
-    // 3D render tiles: existing rotation/clip behavior
-    if (ctrl.activeButton === 2) {
-      const dae = ctrl.getClipPlaneDepthAziElev(ctrl.activeClipPlaneIndex)
-      dae[1] += deltaX
-      dae[2] -= deltaY
-      ctrl.setClipPlaneDepthAziElev(
-        dae[0],
-        dae[1],
-        dae[2],
-        ctrl.activeClipPlaneIndex,
-      )
-      ctrl.drawScene()
-      return
+    // 3D render tiles. The left drag follows renderDragMode; the others rotate.
+    let renderMode: number = DRAG_MODE.none
+    if (ctrl.activeButton === 0) {
+      const { renderDragMode, primaryDragMode } = ctrl.model.interaction
+      if (renderDragMode === 'clipPlane') {
+        moveActiveClip(ctrl, (dae) => {
+          dae[1] += deltaX
+          // Short of the poles, where azimuth is lost and the plane would flip.
+          dae[2] = Math.max(-89, Math.min(89, dae[2] - deltaY))
+        })
+        return
+      }
+      renderMode =
+        renderDragMode === 'match'
+          ? primaryDragMode
+          : RENDER_DRAG[renderDragMode]
     }
-    // Pan / zoom as the primary drag move the 3D view rather than rotate it;
-    // renderDragMode can fix it apart from the 2D drag mode.
-    const fixed = ctrl.model.interaction.renderDragMode
-    const renderMode =
-      ctrl.activeButton !== 0
-        ? DRAG_MODE.none
-        : fixed === 'match'
-          ? ctrl.model.interaction.primaryDragMode
-          : RENDER_DRAG[fixed]
     if (renderMode === DRAG_MODE.pan || renderMode === DRAG_MODE.slicer3D) {
       if (renderMode === DRAG_MODE.pan) {
         const tile =
@@ -3663,23 +3714,13 @@ export function initInteraction(ctrl: NiiVue): void {
           p[0] + (2 * deltaX * dpr) / w,
           p[1] - (2 * deltaY * dpr) / h,
         ]
+        ctrl.drawScene()
       } else {
-        const scaleBefore = ctrl.model.scene.scaleMultiplier
-        ctrl.scaleMultiplier = clampScale3D(
-          scaleBefore * Math.exp(-deltaY * 0.01),
-          scaleBefore,
+        zoomRender(
+          ctrl,
+          ctrl.model.scene.scaleMultiplier * Math.exp(-deltaY * 0.01),
         )
-        // Yoked, the slices zoom by the same ratio (as the render wheel).
-        if (ctrl.model.interaction.isYoked3DTo2DZoom) {
-          ctrl.model.scene.pan2Dxyzmm[3] = yokedZoom2D(
-            ctrl.model.scene.pan2Dxyzmm[3],
-            scaleBefore,
-            ctrl.model.scene.scaleMultiplier,
-          )
-          emitPan2DChange(ctrl)
-        }
       }
-      ctrl.drawScene()
       return
     }
     const sensitivity = 0.5
@@ -3731,6 +3772,14 @@ export function initInteraction(ctrl: NiiVue): void {
     }
     const hit = ctrl.view?.hitTest(px, py)
     if (!hit) return
+    // Browsers report a trackpad pinch as a wheel with ctrlKey. Capped, as
+    // Ctrl + a mouse wheel sends far larger steps.
+    if (evt.ctrlKey) {
+      const step = Math.max(-25, Math.min(25, evt.deltaY))
+      const pinch = startPinch(ctrl, 1, px, py, hit)
+      applyPinch(ctrl, pinch, Math.exp(-step * 0.01))
+      return
+    }
     // 2D slice: zoom in pan or zoom-box mode, otherwise step through slices.
     // slicer3D also pans/zooms on drag, but its wheel scrolls slices, as in 0.6.
     if (!hit.isRender) {
@@ -3774,35 +3823,13 @@ export function initInteraction(ctrl: NiiVue): void {
       DragModes.stepSlice(ctrl, hit.sliceType, evt.deltaY > 0 ? 1 : -1)
       return
     }
-    const dae = ctrl.getClipPlaneDepthAziElev(ctrl.activeClipPlaneIndex)
-    if (dae[0] > -1 && dae[0] < 1) {
-      dae[0] = NVTransforms.stepClipDepth(dae[0], evt.deltaY)
-      ctrl.setClipPlaneDepthAziElev(
-        dae[0],
-        dae[1],
-        dae[2],
-        ctrl.activeClipPlaneIndex,
-      )
-      ctrl.drawScene()
+    if (movesClipPlane(ctrl)) {
+      moveActiveClip(ctrl, (dae) => {
+        dae[0] = NVTransforms.stepClipDepth(dae[0], evt.deltaY)
+      })
       return
     }
-    const zoomSpeed = 0.001
-    const scaleBefore = ctrl.model.scene.scaleMultiplier
-    ctrl.model.scene.scaleMultiplier = clampScale3D(
-      scaleBefore + evt.deltaY * zoomSpeed,
-      scaleBefore,
-    )
-    emitScaleMultiplierChange(ctrl)
-    // Yoked, the slices zoom by the same ratio and keep their pan.
-    if (ctrl.model.interaction.isYoked3DTo2DZoom) {
-      ctrl.model.scene.pan2Dxyzmm[3] = yokedZoom2D(
-        ctrl.model.scene.pan2Dxyzmm[3],
-        scaleBefore,
-        ctrl.model.scene.scaleMultiplier,
-      )
-      emitPan2DChange(ctrl)
-    }
-    ctrl.drawScene()
+    zoomRender(ctrl, ctrl.model.scene.scaleMultiplier - evt.deltaY * 0.001)
   }
   ctrl._eventListeners.keydown = (e: Event) =>
     handleKeydown(ctrl, e as KeyboardEvent)

@@ -93,14 +93,20 @@ nv.clipPlaneColor = [0.7, 0, 0.7, 0.4] // the default
 Always assign the property. Editing the array the getter returns changes the
 color but does not redraw the view.
 
-## Keyboard and mouse
+## Gestures and keyboard
+
+Set `renderDragMode` to `'clipPlane'` and gestures on the render move the active
+plane while it is inside the volume: a drag turns it, and the wheel or a pinch
+changes its depth. A right drag still rotates the view. See
+[Interaction](/guide/interaction/#gestures-on-the-3d-render).
+
+```js
+nv.renderDragMode = 'clipPlane'
+```
 
 With `isKeyboardShortcutEnabled` on and the pointer over the viewer, the `C` key cycles the active plane through
 a few preset directions (posterior, right, left, anterior, inferior,
 superior, then off), and `A` chooses which of the six planes is active.
-Scrolling over the render moves the active plane's depth while it is inside
-the volume, and a right drag turns it. FEATURE_PARITY.md marks full parity with the old package's clip
-plane mouse and keyboard handling as not yet verified.
 
 Clip planes affect the 3D render. Mesh clipping on 2D slices is a separate
 setting, `meshThicknessOn2D`; see [Meshes and layers](/guide/meshes/).

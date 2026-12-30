@@ -1354,12 +1354,14 @@ export type DrawTool = 'pen' | 'wand' | 'bucket'
 export type WheelZoomAnchor = 'crosshair' | 'pointer'
 
 /**
- * What a primary (left) drag does on a 3D render tile: 'match' (default)
+ * What gestures on a 3D render tile move. 'match' (default), 'rotate', 'pan' and
+ * 'zoom' move the camera: the wheel and pinch zoom, and the primary (left) drag
  * follows `primaryDragMode` (pan pans the render, slicer3D zooms it, any other
- * mode rotates); 'rotate', 'pan' and 'zoom' fix it, so 2D slices can pan
- * while the render still rotates.
+ * mode rotates) or is fixed, so 2D slices can pan while the render still
+ * rotates. 'clipPlane' moves the active clip plane: the drag turns it, the
+ * wheel and pinch change its depth. A right drag always rotates the view.
  */
-export type RenderDragMode = 'match' | 'rotate' | 'pan' | 'zoom'
+export type RenderDragMode = 'match' | 'rotate' | 'pan' | 'zoom' | 'clipPlane'
 
 /** Interaction config: drag modes, mouse behavior */
 export type InteractionConfig = {
@@ -1717,7 +1719,7 @@ export type NiiVueOptions = {
   isYoked3DTo2DZoom?: boolean
   /** Anchor for the 2D wheel zoom. Default 'crosshair'. See InteractionConfig.wheelZoomAnchor. */
   wheelZoomAnchor?: WheelZoomAnchor
-  /** Primary drag on a 3D render tile. Default 'match'. See RenderDragMode. */
+  /** What gestures on a 3D render tile move. Default 'match'. See RenderDragMode. */
   renderDragMode?: RenderDragMode
   isViewModeHotKeyEnabled?: boolean
   /** Step through 4D frames with the left and right arrows. Default false. */

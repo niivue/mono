@@ -368,8 +368,8 @@ export const SETTINGS: readonly Setting[] = [
   setting(
     'renderDragMode',
     'choice',
-    'What a primary drag does on the 3D render: match (follow primaryDragMode), rotate, pan or zoom.',
-    { values: ['match', 'rotate', 'pan', 'zoom'] },
+    'What gestures on the 3D render move: the camera, with a primary drag set to match (follow primaryDragMode), rotate, pan or zoom, or the active clip plane (clipPlane).',
+    { values: ['match', 'rotate', 'pan', 'zoom', 'clipPlane'] },
   ),
   setting(
     'primaryDragMode',

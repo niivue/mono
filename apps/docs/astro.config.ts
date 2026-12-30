@@ -3,6 +3,7 @@ import { satteri } from '@astrojs/markdown-satteri'
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 import { checkLinks } from './src/lib/checkLinks'
+import { collectNotebooks } from './src/lib/gallery'
 import { packagesSection } from './src/lib/packageDocs'
 import { fullSidebar } from './src/sidebar'
 import { repoUrl } from './src/site'
@@ -34,6 +35,12 @@ export default defineConfig({
     '/gallery/vox-gradopacity-explode': `${base}gallery/vox-gradopacity/`,
     '/gallery/vox-modulate-afni': `${base}gallery/vox-modulate/`,
     '/gallery/vox-tiled': `${base}gallery/demo-ext-tile-range/`,
+    // The Python notebooks moved to their own tab.
+    ...Object.fromEntries(
+      collectNotebooks(fileURLToPath(new URL('../..', import.meta.url))).map(
+        ({ slug }) => [`/gallery/${slug}`, `${base}notebooks/${slug}/`],
+      ),
+    ),
   },
   markdown: {
     processor: satteri({

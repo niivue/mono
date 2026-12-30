@@ -40,10 +40,12 @@ renderMode.onchange = () => {
   nv1.volumeRenderMode = RENDER_MODES[renderMode.value]
 }
 clipBtn.onclick = () => {
-  if (nv1.getClipPlaneDepthAziElev()[0] >= 1.0) {
+  if (Math.abs(nv1.getClipPlaneDepthAziElev()[0]) >= 1) {
     nv1.setClipPlane([0.0, 180, 30])
+    nv1.renderDragMode = 'clipPlane'
   } else {
     nv1.setClipPlane([2, 180, 30])
+    nv1.renderDragMode = 'match'
   }
 }
 aboutBtn.onclick = () => {

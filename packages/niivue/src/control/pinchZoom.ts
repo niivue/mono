@@ -35,6 +35,10 @@ export const yokedZoom2D = (
 ): number =>
   NVTransforms.clampZoom2D((zoom2D * scaleAfter) / scaleBefore, zoom2D)
 
+/** Clip depth after a pinch: spreading to twice the distance cuts 0.35 deeper. */
+export const pinchClipDepth = (depth: number, ratio: number): number =>
+  NVTransforms.clampClipDepth(depth - 0.5 * Math.log(ratio))
+
 /**
  * The camera once the fingers are `distance` apart: a 2D tile zooms about the
  * anchor within the wheel's limits; the 3D render scales within the wheel's

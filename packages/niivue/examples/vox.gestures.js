@@ -1,5 +1,5 @@
 import { UIKitMagnifierOverlay } from '@niivue/uikit'
-import NiiVue, { DRAG_MODE } from '../src/index.ts'
+import NiiVue, { DRAG_MODE, SHOW_RENDER } from '../src/index.ts'
 import {
   backendFromUrl,
   bindCommonControls,
@@ -11,8 +11,11 @@ const gl1 = document.getElementById('gl1')
 const clearAllBtn = document.getElementById('clearAllBtn')
 const clearAnglesBtn = document.getElementById('clearAnglesBtn')
 const clearRulersBtn = document.getElementById('clearRulersBtn')
+const clipCheck = document.getElementById('clipCheck')
+const clipDepth = document.getElementById('clipDepth')
 const fillCheck = document.getElementById('fillCheck')
 const primaryDrag = document.getElementById('primaryDrag')
+const renderDrag = document.getElementById('renderDrag')
 const secondaryDrag = document.getElementById('secondaryDrag')
 const sliceType = document.getElementById('sliceType')
 const webgpuCheck = document.getElementById('webgpuCheck')
@@ -48,6 +51,34 @@ primaryDrag.onchange = function () {
 }
 secondaryDrag.onchange = function () {
   nv1.secondaryDragMode = parseInt(this.value, 10)
+}
+const HINTS = {
+  match: '3D: drag rotates the view, wheel or pinch zooms.',
+  clipPlane:
+    '3D: drag turns the clip plane, wheel or pinch moves it. Right drag rotates the view.',
+}
+function setRenderDrag(mode) {
+  renderDrag.value = mode
+  nv1.renderDragMode = mode
+  document.getElementById('gestureHint').textContent = HINTS[mode]
+}
+// Depth 2 is outside the volume: no plane.
+function showClip(isOn) {
+  clipCheck.checked = isOn
+  clipDepth.disabled = !isOn
+  nv1.setClipPlane(isOn ? [0.1, 180, 20] : [2, 180, 20])
+}
+renderDrag.onchange = () => {
+  setRenderDrag(renderDrag.value)
+  if (renderDrag.value === 'clipPlane' && !clipCheck.checked) showClip(true)
+}
+clipCheck.onchange = () => {
+  showClip(clipCheck.checked)
+  setRenderDrag(clipCheck.checked ? 'clipPlane' : 'match')
+}
+clipDepth.oninput = () => {
+  const [, azimuth, elevation] = nv1.getClipPlaneDepthAziElev()
+  nv1.setClipPlane([Number(clipDepth.value), azimuth, elevation])
 }
 // Read the element rather than `this`: the startup call below is a bare
 // call, and a module is strict mode, so `this` would be undefined.
@@ -95,6 +126,7 @@ const nv1 = new NiiVue({
   isColorbarVisible: true,
   secondaryDragMode: DRAG_MODE.pan,
   primaryDragMode: DRAG_MODE.crosshair,
+  showRender: SHOW_RENDER.ALWAYS,
   backend: initialBackend,
   isAntiAlias: !isWebKit,
 })
@@ -102,6 +134,9 @@ bindCommonControls(nv1, {
   backend: webgpuCheck,
   location: document.getElementById('location'),
   locationPrefix: '\u00a0\u00a0',
+})
+nv1.addEventListener('clipPlaneChange', (e) => {
+  if (clipCheck.checked) clipDepth.value = e.detail.clipPlane[0]
 })
 nv1.addEventListener('dragRelease', (e) => handleDragRelease(e.detail))
 // A backend switch or context recovery replaces the canvas the lens listens
@@ -113,4 +148,5 @@ nv1.addEventListener('viewDestroyed', () => {
 })
 await nv1.attachToCanvas(gl1)
 sliceType.onchange()
+clipCheck.onchange()
 await nv1.loadVolumes({ url: '/volumes/mni152.nii.gz' })

@@ -8975,7 +8975,6 @@ export default class NiiVue extends EventTarget {
   ): void {
     this.model.drawingVolume = dv
     this._clearDrawUndo()
-    this.model.draw.isEnabled = true
     this._drawLut = null
     // Seed the undo base so the first snapshot encodes only what is edited.
     // A new drawing is empty; a loaded one pays its encode here, not at
@@ -9012,6 +9011,7 @@ export default class NiiVue extends EventTarget {
       log.warn('createEmptyDrawing: background volume has no dimsRAS')
       return
     }
+    this.model.draw.isEnabled = true
     this._installDrawing(createDrawingVolume(volumes[0]), 'create', {
       emitFirst: true,
     })
@@ -9537,6 +9537,7 @@ export default class NiiVue extends EventTarget {
       }
       const dv = createDrawingVolume(back)
       dv.img = drawImg
+      this.model.draw.isEnabled = true
       this._installDrawing(dv, 'load')
       return true
     } catch (err) {

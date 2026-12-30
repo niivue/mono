@@ -278,6 +278,7 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
   await src.loadMeshes([{ url: MESH }])
   await src.loadSignals([{ url: SIGNAL }])
   src.createEmptyDrawing()
+  src.drawIsEnabled = false
   const bytes = src.serializeDocument({ linkData: true })
 
   // Destination already holds a volume and a signal the load must replace.
@@ -319,6 +320,7 @@ test('load events: loadDocument emits volumeLoaded, meshLoaded, signalLoaded, si
 
   await dst.loadDocument(documentFile(bytes, 'scene.nvd'))
   expect(dst.drawUndoBitmaps).toHaveLength(3)
+  expect(dst.drawIsEnabled).toBe(false)
 
   const count = (t: string) => seen.filter((e) => e === t).length
   expect(count('volumeRemoved')).toBe(1) // the destination's hippo

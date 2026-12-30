@@ -415,7 +415,7 @@ describe('NVChunkedVolume id + plan-swap routing', () => {
     expect(vols.find((v) => v.id === b.id || v.name === b.id)).toBe(b.volume)
     expect(vols.find((v) => v.id === a.id || v.name === a.id)).toBe(a.volume)
   })
-  test("the streamed volume's header carries the source's xyzt_units", () => {
+  test("a streamed volume is in mm and keeps the source's unit for export", () => {
     const host = makeHost(async () => {})
     const mm = new NVChunkedVolume(host, mgrSource, { radius: 16 })
     const um = new NVChunkedVolume(
@@ -424,7 +424,8 @@ describe('NVChunkedVolume id + plan-swap routing', () => {
       { radius: 16 },
     )
     expect(mm.volume.hdr.xyzt_units).toBe(10)
-    expect(um.volume.hdr.xyzt_units).toBe(3 | 16)
+    expect(um.volume.hdr.xyzt_units).toBe(2 | 16)
+    expect(um.volume.spatialUnit).toBe(3)
   })
   test('the swap policy rides every plan swap', async () => {
     const seen: unknown[] = []

@@ -55,6 +55,7 @@ import type {
   DrawConfig,
   InteractionConfig,
   LayoutConfig,
+  LengthUnit,
   LUT,
   MeshKind,
   MeshRenderConfig,
@@ -84,7 +85,7 @@ import type {
 } from '@/slide/NVSlide'
 import type { SlideVectorShape } from '@/slide/slideVector'
 import * as NVVolume from '@/volume/NVVolume'
-import { convertSpatialUnits, dimsForFrames, spatialCode } from '@/volume/utils'
+import { dimsForFrames, normalizeSpatialUnit } from '@/volume/utils'
 import { uniqueVolumeId } from '@/volume/volumeIds'
 
 // v8 added two independent optional, additive fields: the `signals` array
@@ -159,8 +160,8 @@ export type NVDocumentVolume = {
   /** Written only when true. Absent, the volume counts as oriented whatever
    * its file says, so older documents open as they were saved. */
   isOrientationUnknown?: boolean
-  /** NIfTI spatial code (1 m, 2 mm, 3 um) the volume had in the scene. Written
-   * when its header is not embedded: the file or source may state another. */
+  /** NIfTI spatial code (1 m, 2 mm, 3 um) the volume is saved in; absent when
+   * uncalibrated. Before v12: the scene's, for a header that is not embedded. */
   spatialUnit?: number
   frame4D?: number
   /**
@@ -251,6 +252,8 @@ export type NVDocumentMesh = {
   color?: [number, number, number, number]
   isColorbarVisible?: boolean
   isLegendVisible?: boolean
+  /** Unit of the linked file, and of `saveMesh`; embedded geometry is in mm. */
+  spatialUnit?: LengthUnit
   /** Mesh species: 'mesh', 'tract', or 'connectome' (default: 'mesh') */
   kind?: MeshKind
   /** GIfTI structure, for matching CIFTI layers added after a restore. */
@@ -562,8 +565,7 @@ export function serialize(
         }
       }
 
-      const unit = spatialCode(v.hdr.xyzt_units)
-      if (!vol.data && unit) vol.spatialUnit = unit
+      if (v.spatialUnit) vol.spatialUnit = v.spatialUnit
       return vol
     })
 
@@ -573,6 +575,7 @@ export function serialize(
       ...pickKeys(m, [...MESH_DISPLAY_KEYS, 'isLegendVisible', 'kind']),
     }
     if (m.visible === false) mesh.visible = false
+    if (m.spatialUnit) mesh.spatialUnit = m.spatialUnit
     copyDefined(mesh, m, MESH_MATERIAL_KEYS)
 
     // Tracts always embed: scalars merged into `trx` at load from separate
@@ -1112,7 +1115,9 @@ export function installVolume(
   prepared: NVImage,
   v: NVDocumentVolume,
 ): NVImage {
-  convertSpatialUnits(prepared, v.spatialUnit ?? 0)
+  // Also calibrates one whose file states no unit but which had adopted one.
+  if (v.data && v.spatialUnit) prepared.spatialUnit = v.spatialUnit
+  normalizeSpatialUnit(prepared, v.spatialUnit)
   const vol = model.addPreparedVolume(prepared)
   // Restore the saved id so `modulationImage` / `attachedToId` links keep
   // pointing at the same volume. addPreparedVolume derived one from the name, which
@@ -1217,6 +1222,7 @@ export async function prepareMesh(
         ]),
         // Unset after upgradeLegendFlags; keep createMesh's default.
         isLegendVisible: m.isLegendVisible ?? true,
+        spatialUnit: m.spatialUnit,
         perVertexColors,
         layers,
         _sourceName: m.name ?? '',
@@ -1289,6 +1295,7 @@ export async function prepareMesh(
         layers: isSavedLayers ? undefined : selectUrlMeshLayers(m.layers),
         tractOptions: m.tractOptions,
         connectomeOptions: m.connectomeOptions,
+        spatialUnit: m.spatialUnit,
       })
       mesh.url = m.url
       // The tract and connectome loaders ignore these load options.

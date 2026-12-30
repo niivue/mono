@@ -21,7 +21,6 @@ import * as NVLegend from '@/view/NVLegend'
 import { buildPlaneOutlineLines } from '@/view/NVPlaneOutline'
 import * as NVRuler from '@/view/NVRuler'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
-import { sceneUnit } from '@/volume/utils'
 
 /** The colorbar renderer state both backends expose. */
 export type ColorbarSource = {
@@ -243,7 +242,6 @@ export function buildOverlayText(
       buildLine,
       md.ui.fontColor,
       md.scene.pan2Dxyzmm,
-      sceneUnit(md).mm,
       isSlidePlane
         ? {
             furthestFromPivot: md.furthestFromPivot,

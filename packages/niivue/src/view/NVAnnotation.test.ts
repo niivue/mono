@@ -476,7 +476,7 @@ describe('annotation stats labels', () => {
             start: { x: 0, y: 0 },
             end: { x: 4, y: 4 },
           },
-          stats,
+          stats: { ...stats, area: 16e-6 },
         },
         {
           ...base,
@@ -486,7 +486,7 @@ describe('annotation stats labels', () => {
             start: { x: 0, y: 0 },
             end: { x: 4, y: 4 },
           },
-          stats: { ...stats, length: 5, shortLength: 2 },
+          stats: { ...stats, length: 5e-3, shortLength: 2e-3 },
         },
         {
           ...base,
@@ -496,7 +496,7 @@ describe('annotation stats labels', () => {
             start: { x: 0, y: 0 },
             end: { x: 4, y: 4 },
           },
-          stats: { ...stats, length: 7 },
+          stats: { ...stats, length: 7e-3 },
         },
         ...[65535, 0.043219].map((value, i) => ({
           ...base,
@@ -510,7 +510,7 @@ describe('annotation stats labels', () => {
         })),
       ],
       _persistedAnnotationScreenShapes: [],
-      getVolumes: () => [{ hdr: { xyzt_units: 3 | 8 } }],
+      getVolumes: () => [{ spatialUnit: 3 }],
     } as unknown as NVModel
     const tile = {
       axCorSag: SLICE_TYPE.AXIAL,
@@ -528,7 +528,7 @@ describe('annotation stats labels', () => {
     expect(rect?.label?.lines[0]).toBe('Area: 16.0 µm²')
     expect(bidi?.label?.lines.slice(0, 2)).toEqual(['L: 5.0 µm', 'W: 2.0 µm'])
     // External overlays (uikit ruler) label the measured line from these.
-    expect(line?.length).toBe(7)
+    expect(line?.length).toBeCloseTo(7, 6)
     expect(line?.unit).toBe('µm')
   })
 })

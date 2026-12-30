@@ -834,8 +834,7 @@ and its volumes alive."""
         convention and the CSS-pixel/devicePixelRatio conversion.
 
         Returns null when the point misses every tile, lands on a 3D render tile,
-        or nothing is loaded. World coordinates are in the scene's
-        unit: that of the first volume that states one (`xyzt_units`), else mm.
+        or nothing is loaded.
 
         Parameters
         ----------
@@ -1210,8 +1209,7 @@ and its volumes alive."""
         """Crosshair position in **RAS world millimetres** (x = right, y = anterior, z = superior), converted from the scene-fraction {@link crosshairPos}.
 
         Pairs with {@link setCrosshairPos}, which takes the same units.
-        World coordinates are in the scene's unit: that of the first volume that
-        states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
+        It is in mm whatever unit the volumes were saved in.
 
         Returns
         -------
@@ -1476,7 +1474,7 @@ and its volumes alive."""
         Parameters
         ----------
         source : string | File
-        options : { fill?: SettingsFillPolicy | undefined; resolveUrl?: DocumentUrlResolver | undefined; resolveSource?: DocumentSourceResolver | undefined; } | undefined
+        options : { fill?: SettingsFillPolicy | undefined; resolveUrl?: DocumentUrlResolver | undefined; resolveSource?: DocumentSourceResolver | undefined; spatialUnit?: LengthUnit | undefined; } | undefined
         """
         self.send({"cmd": "loadDocument", "args": _make_args(source, options)})
 
@@ -2174,8 +2172,7 @@ and its volumes alive."""
 
         Replaces the 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)`: pass the mm
         directly. To set a fraction instead, assign {@link crosshairPos}.
-        World coordinates are in the scene's unit: that of the first volume that
-        states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
+        It is in mm whatever unit the volumes were saved in.
 
         Parameters
         ----------

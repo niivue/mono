@@ -23,17 +23,38 @@ one. Set `isNearestInterpolation: true` on the overlay to see its own voxels,
 or `nv.volumeIsNearestInterpolation = true` for every volume. The values
 reported under the crosshair are always the overlay's own.
 
-## Mixed units
+## Units
 
-A volume's file or format can state its positions in mm, µm or metres. One added
-to a scene in another unit is converted to it, so 1,000 µm lies on 1 mm whichever
-loads first. The scene's unit is the first volume's that states one, normally the
-background's, and stays when that volume is removed. The converted volume's
-affine, voxel size and header, also when saved, are in the scene's unit. Saving
-as `.iwi.cbor` always writes mm, since that format has no field for a unit.
+NiiVue holds every position and size in mm. A volume whose file states µm or
+metres is converted as it loads, so 1,000 µm lies on 1 mm whichever loads first.
+Its header is in mm too, and `volume.spatialUnit` keeps the unit of the file (the
+NIfTI code: 1 metre, 2 mm, 3 µm). Saving writes that unit again; `.iwi.cbor`
+always holds mm. Annotation labels and location text show the unit of the
+background, and the ruler picks one that suits the zoom (or takes `rulerUnits`).
+The numbers in events and properties are in mm, except the `strokeWidth` of
+`annotationStyle`: CSS pixels on screen. In the stored outline of a line and in
+exported SVG it is mm, or for voxels of 0.1 mm or less, multiples of the voxel
+size rounded up to a power of ten.
 
-A volume whose header states no unit keeps its numbers and takes the scene's
-unit as its label. A mesh, whose format has no unit, also keeps its numbers.
+A volume whose header states no unit takes 1 as 1 mm, unless a volume with the
+same voxel dimensions states one. It then takes the unit that puts both in the
+same place, else gives both the same voxel size, else that volume's: an unlabelled mask of a µm image is in µm.
+Mesh formats state no unit, so a mesh is read as mm. For another, name it:
+
+```js
+await nv.loadMeshes([{ url: '/meshes/cell.obj', spatialUnit: 'um' }])
+```
+
+This includes a surface another tool made from a volume saved in µm.
+
+Before document version 12 a µm image kept a scene in µm. Old documents are
+converted as they open (pass `loadDocument` a `spatialUnit` if the scene had no
+unit). In code written for such scenes, divide positions and sizes by 1,000,
+`pan2Dxyzmm` (not its zoom), `annotationBrushRadius` and `meshThicknessOn2D`
+among them, and multiply the `scale` of `annotationCalibration` by 1,000. Leave
+fractions such as `crosshairPos` as they are. The default brush, 2 mm, is
+too large for a micrograph: set `annotationBrushRadius`. So is the 12 mm
+`aoRadiusMM` of `volumeCinematic` and the 0.5 mm `fiberRadius` of a tract.
 
 ## Positive and negative thresholds
 

@@ -584,7 +584,7 @@ async function loadSelected(opened = null) {
     // Provenance once, on load; later messages report only what changed.
     const spacing = vol.pixDimsRAS
       .slice(1, 4)
-      .map((v) => v.toFixed(3))
+      .map((mm) => (mm * 1000).toFixed(3))
       .join(' x ')
     say(
       `${sourceCredit ? `${sourceCredit}. ` : ''}` +

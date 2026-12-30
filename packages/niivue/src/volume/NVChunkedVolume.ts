@@ -44,12 +44,11 @@ import {
 import { createStreamingNVImage } from './streamingVolume'
 import {
   calMinMaxFrame,
-  convertSpatialUnits,
   expandRgbToRgba,
   getBitsPerVoxel,
   getTypedArrayConstructor,
+  normalizeSpatialUnit,
   robustDisplayWindow,
-  spatialCode,
   toAlignedVoxelView,
   voxelIntensity,
 } from './utils'
@@ -1161,11 +1160,12 @@ export class NVChunkedVolume {
       isColormapInverted: scene.isColormapInverted,
     }
     Object.assign(this.volume, display)
-    // Joining a scene in another spatial unit converts the scene's copy only.
-    convertSpatialUnits(this.volume, spatialCode(scene.hdr.xyzt_units))
+    // Joining a scene can calibrate the scene's copy only.
+    normalizeSpatialUnit(this.volume, scene.spatialUnit)
     const floor = this.floorVolume
     if (!floor) return false
     Object.assign(floor, display)
+    normalizeSpatialUnit(floor, scene.spatialUnit)
     // Against the key of the last sync, not field equality: it sees colormap
     // revisions (a colormap replaced under its name changes no field) and
     // stable NaN bounds.

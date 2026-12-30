@@ -25,6 +25,7 @@ import {
   dimsForFrames,
   framesInImage,
   initVolumeGeometry,
+  normalizeSpatialUnit,
   repairGeometry,
   resolveFrame4DCount,
   swapToNativeEndian,
@@ -647,5 +648,6 @@ export function nii2volume(
     // locationTracking append a bogus "imaginary" component to the readout.
   }
   initVolumeGeometry(volume)
+  normalizeSpatialUnit(volume)
   return volume
 }

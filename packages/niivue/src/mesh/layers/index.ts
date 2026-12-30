@@ -17,7 +17,12 @@ import { resolveNegativeRange } from '@/view/NVUILayout'
 import { isCifti, parseCifti } from '@/volume/cifti'
 import { volumeReaderModules } from '@/volume/readers/_registry'
 import { sampleVolumeAtPoints } from '@/volume/sampleAtPoints'
-import { complexRealPart, toTypedViewOrU8 } from '@/volume/utils'
+import {
+  complexRealPart,
+  scaleAffine,
+  spatialUnit,
+  toTypedViewOrU8,
+} from '@/volume/utils'
 import { layerReaderModules } from './readers/_registry'
 import { readLabels } from './readers/label'
 import type { LayerReadResult } from './types'
@@ -200,7 +205,7 @@ export function sampleVolumeScalars(
   if (!(d[1] > 1 && d[2] > 1 && d[3] > 1)) return null
   const { values, nInside } = sampleVolumeAtPoints(
     d,
-    vol.hdr.affine,
+    scaleAffine(vol.hdr.affine, spatialUnit(vol.hdr.xyzt_units).mm),
     vol.values,
     points,
     nFrame,

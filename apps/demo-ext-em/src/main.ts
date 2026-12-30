@@ -134,11 +134,11 @@ function shown(value: string, credit?: NVSlideAttribution) {
   const { dims, pixDims, xyzt_units } = nv.volumes[0].hdr
   isCalibrated = (xyzt_units & 7) !== 0
   // The automatic ruler starts at 1 µm, too long for a view under 2 µm.
-  const isTiny = isCalibrated && dims[1] * pixDims[1] < 2
+  const isTiny = isCalibrated && dims[1] * pixDims[1] < 0.002 // mm
   nv.isRulerVisible = isCalibrated
   nv.rulerUnits = isTiny ? 'nm' : 'auto'
   nv.annotationCalibration = isTiny
-    ? { scale: 1000, lengthUnit: 'nm', areaUnit: 'nm²' }
+    ? { scale: 1e6, lengthUnit: 'nm', areaUnit: 'nm²' }
     : isCalibrated
       ? null
       : { scale: 1, lengthUnit: 'px', areaUnit: 'px²' }
@@ -229,6 +229,7 @@ async function makeSurface(signal: AbortSignal): Promise<string> {
   const at = Number(level.value)
   const tool = await loadNiimath()
   const nifti = (await nv.saveVolume()) as Uint8Array<ArrayBuffer>
+  const spatialUnit = nv.volumes[0].spatialUnit === 3 ? 'um' : 'mm'
   signal.throwIfAborted()
   // l: 0 keeps every piece, not only the largest; r: 0.25 keeps a quarter of
   // the triangles.
@@ -244,7 +245,12 @@ async function makeSurface(signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()
   // crosscut2 outlines the surface on a slice instead of covering it.
   await nv.loadMeshes([
-    { url: mesh, color: [0.45, 0.7, 1, 1], sliceShaderType: 'crosscut2' },
+    {
+      url: mesh,
+      spatialUnit, // niimath keeps that of the saved volume
+      color: [0.45, 0.7, 1, 1],
+      sliceShaderType: 'crosscut2',
+    },
   ])
   hideDensityIn3D(true)
   return `${source.name}: surface at ${at.toPrecision(3)}`

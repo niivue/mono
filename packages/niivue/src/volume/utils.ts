@@ -167,6 +167,9 @@ export function temporalUnitScale(xyztUnits: number): number {
   }
 }
 
+/** NIfTI `xyzt_units` spatial code (low 3 bits) for millimeters. */
+const NIFTI_UNITS_MM = 2
+
 /** NIfTI `xyzt_units` spatial code (low 3 bits) for micrometers. */
 export const NIFTI_UNITS_MICRON = 3
 
@@ -179,7 +182,7 @@ export function withSpatialUnits(xyztUnits: number, spatial: number): number {
 }
 
 /**
- * Scene units of a volume decoded from the spatial bits of `xyztUnits`
+ * The unit stated by the spatial bits of `xyztUnits`
  * (NIFTI_UNITS_METER=1, MM=2, MICRON=3): the label suffix and millimeters per
  * unit. Unknown or unspecified units are treated as mm.
  */
@@ -200,53 +203,50 @@ export function spatialCode(xyztUnits: number): number {
   return code <= NIFTI_UNITS_MICRON ? code : 0
 }
 
-function scaleAffine(m: number[][], scale: number): number[][] {
+export function scaleAffine(m: number[][], scale: number): number[][] {
   return m.map((row, i) => (i < 3 ? row.map((v) => v * scale) : [...row]))
 }
 
-/** The affine of `vol` in the unit of `target`, as is when either is unknown. */
-export function affineInUnitOf(
-  vol: { hdr: NIFTIHeader },
-  target: NVImage,
-): number[][] {
-  const from = spatialCode(vol.hdr.xyzt_units)
-  const to = spatialCode(target.hdr.xyzt_units)
-  if (!from || !to) return vol.hdr.affine
-  return scaleAffine(vol.hdr.affine, spatialUnit(from).mm / spatialUnit(to).mm)
+const scaleOffsets = (f: TransformFields | NIFTIHeader, scale: number) => ({
+  qoffset_x: f.qoffset_x * scale,
+  qoffset_y: f.qoffset_y * scale,
+  qoffset_z: f.qoffset_z * scale,
+})
+
+/** A copy of `hdr` with its positions scaled and stated in spatial `code`. */
+function scaleHeader(
+  hdr: NIFTIHeader,
+  scale: number,
+  code: number,
+): NIFTIHeader {
+  return cloneNiftiHeader(hdr, {
+    ...scaleOffsets(hdr, scale),
+    affine: scaleAffine(hdr.affine, scale),
+    pixDims: hdr.pixDims.map((v, i) => (i > 0 && i < 4 ? v * scale : v)),
+    xyzt_units: withSpatialUnits(hdr.xyzt_units, code),
+  })
 }
 
 /**
- * Restate `vol` in the unit of NIfTI spatial code `code` (0: no change). One
- * that states no unit is only labelled: its numbers are taken to be in `code`.
- * Its header and loaded pose are replaced, not edited: a volume copied from
- * another viewer shares them.
+ * State `vol` in mm, once, and keep the unit its numbers were in as
+ * `spatialUnit`, for export. `assumed` is the unit of a volume that states
+ * none; without it such a volume keeps its numbers and stays uncalibrated. The
+ * header and loaded pose are replaced, not edited: a volume copied from another
+ * viewer shares them.
  */
-export function convertSpatialUnits(vol: NVImage, code: number): void {
-  const from = spatialCode(vol.hdr.xyzt_units)
-  if (!code || from === code) return
-  const xyzt_units = withSpatialUnits(vol.hdr.xyzt_units, code)
-  if (!from) {
-    vol.hdr = cloneNiftiHeader(vol.hdr, { xyzt_units })
-    return
-  }
-  const scale = spatialUnit(from).mm / spatialUnit(code).mm
-  const scaleOffsets = (f: TransformFields | NIFTIHeader) => ({
-    qoffset_x: f.qoffset_x * scale,
-    qoffset_y: f.qoffset_y * scale,
-    qoffset_z: f.qoffset_z * scale,
-  })
-  const { hdr, originalAffine, originalForms } = vol
-  vol.hdr = cloneNiftiHeader(hdr, {
-    ...scaleOffsets(hdr),
-    affine: scaleAffine(hdr.affine, scale),
-    pixDims: hdr.pixDims.map((v, i) => (i > 0 && i < 4 ? v * scale : v)),
-    xyzt_units,
-  })
+export function normalizeSpatialUnit(vol: NVImage, assumed = 0): void {
+  const from = spatialCode(vol.hdr.xyzt_units) || assumed
+  if (!from) return
+  vol.spatialUnit ??= from
+  if (spatialCode(vol.hdr.xyzt_units) === NIFTI_UNITS_MM) return
+  const scale = spatialUnit(from).mm
+  const { originalAffine, originalForms } = vol
+  vol.hdr = scaleHeader(vol.hdr, scale, NIFTI_UNITS_MM)
   if (originalAffine) vol.originalAffine = scaleAffine(originalAffine, scale)
   if (originalForms)
     vol.originalForms = {
       ...originalForms,
-      ...scaleOffsets(originalForms),
+      ...scaleOffsets(originalForms, scale),
       pixDims: originalForms.pixDims.map((v) => v * scale),
     }
   vol.extentsMin = vec3.scale(vec3.create(), vol.extentsMin, scale)
@@ -254,40 +254,103 @@ export function convertSpatialUnits(vol: NVImage, code: number): void {
   initVolumeGeometry(vol)
 }
 
-/**
- * Convert `volumes` to spatial code `scene`, or by default to the unit of the
- * first that states one, normally the background. Run whenever volumes join a
- * scene, so all share a unit, and removing or reordering them needs no
- * conversion.
- */
-export function unifySpatialUnits(
-  volumes: readonly NVImage[],
-  scene = 0,
-): void {
-  const codes = volumes.map((v) => spatialCode(v.hdr.xyzt_units))
-  const code = scene || (codes.find((c) => c > 0) ?? 0)
-  for (const vol of volumes) convertSpatialUnits(vol, code)
+/** Voxel size, NaN (which matches any) for the thickness of a single slice. */
+const spacing = (hdr: NIFTIHeader) =>
+  [1, 2, 3].map((i) => (hdr.dims[i] === 1 ? NaN : Math.abs(hdr.pixDims[i])))
+const pose = (hdr: NIFTIHeader) =>
+  hdr.affine
+    .slice(0, 3)
+    .flatMap((row) =>
+      row.map((v, j) => (j < 3 && hdr.dims[j + 1] === 1 ? NaN : v)),
+    )
+
+/** The one unit in which `of(hdr)` is `of(like)`, within 1% of a voxel. */
+function matchingUnit(
+  hdr: NIFTIHeader,
+  like: NIFTIHeader,
+  of: (hdr: NIFTIHeader) => number[],
+): number | undefined {
+  const have = of(hdr)
+  const want = of(like)
+  const slack = 0.01 * Math.min(...affineColumnSpacing(like.affine))
+  const matches = [1, 2, 3].filter((code) =>
+    have.every(
+      (v, i) => !(Math.abs(v * spatialUnit(code).mm - want[i]) > slack),
+    ),
+  )
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 /**
- * Voxel size along RAS x, y, z in mm: `pixDimsRAS` scaled by the volume's
- * `xyzt_units` (um spacing is 1e-3 mm). Null when the RAS dims are unset.
+ * The unit of a header that states none, on the voxel grid of `like`: the one
+ * that gives it the same place, else the same voxel size, else that of `like`.
  */
+export function impliedUnit(hdr: NIFTIHeader, like: NVImage): number {
+  if (!like.spatialUnit) return 0
+  return (
+    matchingUnit(hdr, like.hdr, pose) ??
+    matchingUnit(hdr, like.hdr, spacing) ??
+    like.spatialUnit
+  )
+}
+
+/**
+ * Give each volume that states no unit the one implied by a volume with the
+ * same voxel dims: tools such as nibabel drop the unit of a mask. One in the
+ * same place is preferred, then one with the same voxel size. Run whenever
+ * volumes join, so either may load first.
+ */
+export function adoptSpatialUnits(volumes: readonly NVImage[]): void {
+  for (const vol of volumes) {
+    if (vol.spatialUnit) continue
+    const sameDims = volumes.filter(
+      (v) =>
+        v.spatialUnit &&
+        [1, 2, 3].every((i) => v.hdr.dims[i] === vol.hdr.dims[i]),
+    )
+    const like =
+      sameDims.find((v) => matchingUnit(vol.hdr, v.hdr, pose)) ??
+      sameDims.find((v) => matchingUnit(vol.hdr, v.hdr, spacing)) ??
+      sameDims[0]
+    if (like) normalizeSpatialUnit(vol, impliedUnit(vol.hdr, like))
+  }
+}
+
+/** The header of `vol`, or `hdr` made from it, as saved: in its own unit. */
+export function exportHeader(vol: NVImage, hdr = vol.hdr): NIFTIHeader {
+  const code = vol.spatialUnit
+  if (!code || code === NIFTI_UNITS_MM) return hdr
+  return scaleHeader(hdr, 1 / spatialUnit(code).mm, code)
+}
+
+/**
+ * Millimeters per unit of a drawn stroke width: 1 on anatomy, else the voxel
+ * size rounded up to a power of ten, whatever unit the file states.
+ */
+export function strokeUnitMM(volumes: readonly NVImage[]): number {
+  const v = volumes[0] && voxelSizeMM(volumes[0])
+  if (!v) return 1
+  // The margin keeps a rounded 1e-3 from counting as 1e-2.
+  return Math.min(1, 10 ** Math.ceil(Math.log10(Math.min(...v)) - 0.01))
+}
+
+/** Voxel size along RAS x, y, z in mm. Null when the RAS dims are unset. */
 export function voxelSizeMM(vol: {
   pixDimsRAS?: number[]
-  hdr: { xyzt_units: number }
 }): [number, number, number] | null {
   const p = vol.pixDimsRAS
-  if (!p) return null
-  const mm = spatialUnit(vol.hdr.xyzt_units).mm
-  return [p[1] * mm, p[2] * mm, p[3] * mm]
+  return p ? [Math.abs(p[1]), Math.abs(p[2]), Math.abs(p[3])] : null
 }
 
-/** Scene units of a model's base volume (mm when none is loaded). */
-export function sceneUnit(model: {
-  getVolumes(): readonly { hdr: { xyzt_units: number } }[]
-}): { label: string; mm: number } {
-  return spatialUnit(model.getVolumes()[0]?.hdr.xyzt_units ?? 0)
+/**
+ * The unit a scene's lengths are shown in: that of its background (mm when none
+ * is loaded). World coordinates are in mm whatever it is.
+ */
+export function displayUnit(volumes: readonly { spatialUnit?: number }[]): {
+  label: string
+  mm: number
+} {
+  return spatialUnit(volumes[0]?.spatialUnit ?? 0)
 }
 
 /**

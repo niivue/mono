@@ -332,6 +332,7 @@ Used by `loadMeshes()`, `addMesh()`, and `setMesh()`:
 - Display: `opacity`, `visible` (hide without changing `opacity`), `color`, `shaderType`
 - UI: `isColorbarVisible`, `isLegendVisible` (default true; `nv.isLegendVisible` gates the combined legend)
 - CIFTI: `anatomicalStructurePrimary` (the structure layers match when the file states none)
+- Unit: `spatialUnit` (`'um'`, `'mm'` or `'m'`: the file's unit, default `'mm'`; `saveMesh` writes it again, and `setMesh` changes only that)
 
 ### Layer Options
 Used by `addMeshLayer()` and `setMeshLayerProperty()`:

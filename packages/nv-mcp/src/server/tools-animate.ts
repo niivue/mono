@@ -40,11 +40,9 @@ export const ANIMATE_SCHEMAS = {
       .length(4)
       .optional()
       .describe(
-        "The 2D slices' pan and zoom to end at, NiiVue's [x, y, z, zoom] with x, y and z in world units.",
+        "The 2D slices' pan and zoom to end at, NiiVue's [x, y, z, zoom] with x, y and z in mm.",
       ),
-    crosshair_mm: triple(
-      'Where the crosshair ends, in world units.',
-    ).optional(),
+    crosshair_mm: triple('Where the crosshair ends, in mm.').optional(),
     clip_planes: z
       .array(
         z.strictObject({

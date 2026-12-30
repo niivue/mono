@@ -381,6 +381,7 @@ a drag and `azimuth` updates — Swift state needs to follow).
 | `loadDocument(urlOrFile)` | Method | Yes | Reverse of save. A matcap saved by name is looked up in this instance's `matcaps`; see §7 |
 | `loadDocument(src, { resolveUrl })` | Method | Yes | Maps each linked URL to another URL, a `File`, or `null` to skip it, or a promise of one |
 | `loadDocument(src, { resolveSource })` | Method | Yes | Reopens a lazy or streamed volume, or the slide plane (`slide: true`; saved focal plane / time point reselected), from its saved source descriptor (URL without query or credentials) with the host's credentials (a slide's saved `attribution` is passed too); a newer `loadDocument`, `loadVolumes` or `loadImage` aborts a pending restore |
+| `loadDocument(src, { spatialUnit })` | Method | Yes | `'um'`, `'mm'` or `'m'`: the unit of positions in a document from before version 12, overriding what its volumes give |
 | `volumeWriteExtensions`, `volumeExtensions` | Prop (get) | No | |
 
 For a native shell, prefer `serializeDocument()` + `saveBitmap()` returning the
@@ -450,7 +451,7 @@ From the package root (`@niivue/niivue`):
   `NVFontData`, `ColorMap`, `CustomLayoutTile`, `BackendType`, `NIFTI1`,
   `NIFTI2`, `TypedVoxelArray`, `SyncOpts`, `SaveVolumeOptions`, `ViewHitTest`,
   `DragReleaseInfo`, `FocusBox`, `ImageFromUrlOptions`, `MeshFromUrlOptions`,
-  `MeshLayerFromUrlOptions`, `VolumeUpdate`, `MeshUpdate`,
+  `LengthUnit`, `MeshLayerFromUrlOptions`, `VolumeUpdate`, `MeshUpdate`,
   `ReinitializeOptions`, `SlideDrawTool`, `DrawTool`.
 - **Animation:** `AnimationTarget`, `VolumeAnimationTarget`,
   `MeshAnimationTarget`, `AnimationOptions`, `AnimationEasing`,

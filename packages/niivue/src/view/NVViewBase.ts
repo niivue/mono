@@ -94,7 +94,6 @@ import {
   sliceInterpolation,
 } from '@/volume/interpolation'
 import { volumeCacheKey } from '@/volume/orientChunked'
-import { sceneUnit } from '@/volume/utils'
 
 export interface VolumeRendererLike<TDev, TTex> extends VolumeFrameState {
   chunkFadeMs: number
@@ -199,7 +198,7 @@ export type MeshGpuBase = {
 export type SliceRenderModel = {
   overlayAlphaShader: number
   overlayOutlineWidth: number
-  /** Checkerboard square in scene units: 0 = off, negative = squares swapped. */
+  /** Checkerboard square in mm: 0 = off, negative = squares swapped. */
   checkerSize: number
   isBackgroundMasking: boolean
   /** volumes[0]'s; 0 for a channel stack, which blends it into the overlay. */
@@ -1169,7 +1168,7 @@ export abstract class NVViewBase<
             !md.volume.isV1SliceShader && // its lines exist only in the blend
             md.volume.checkerboardSize > 0
           ) {
-            const size = md.volume.checkerboardSize / sceneUnit(md).mm
+            const size = md.volume.checkerboardSize
             sliceMd.checkerSize = md.volume.isCheckerboardSwapped ? -size : size
             sliceMd.opacity = Math.ceil(sliceMd.opacity) // full, unless hidden
           }

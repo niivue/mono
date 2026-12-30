@@ -12,7 +12,6 @@
 // URL-less volumes or layers, unknown shader indices) is reported in `warnings`.
 // Used by `scripts/convert-legacy-nvd.ts`.
 
-import * as NVConstants from '@/NVConstants'
 import type {
   NVDocumentData,
   NVDocumentMesh,
@@ -300,7 +299,8 @@ export function convertLegacyDocument(
   }
 
   const doc: NVDocumentData = {
-    version: NVConstants.NVD_DOCUMENT_VERSION,
+    // World positions are in the scene's unit, as in v11: loading converts them.
+    version: 11,
     created,
     scene,
     layout: groups.layout ?? {},

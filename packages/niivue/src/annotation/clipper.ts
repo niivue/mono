@@ -1,6 +1,6 @@
 import {
-  areaPathsD,
-  booleanOpD,
+  areaPaths,
+  booleanOp,
   booleanOpWithPolyTree,
   ClipType,
   EndType,
@@ -16,23 +16,50 @@ import {
 } from 'clipper2-ts'
 import type { AnnotationPoint, PolygonWithHoles } from '@/NVTypes'
 
-const SCALE = 100
+type Shape = { outer: AnnotationPoint[]; holes?: AnnotationPoint[][] }
 
-function scaled(points: AnnotationPoint[]): Path64 {
+/**
+ * Steps per mm of the integer grid that clips `shapes`: 100 for anatomy,
+ * which also flattens noise, and finer for smaller shapes, as far as products
+ * of scaled coordinates stay exact in doubles.
+ */
+function gridScale(shapes: readonly Shape[]): number {
+  let smallest = Infinity
+  let furthest = 0
+  for (const { outer, holes = [] } of shapes)
+    for (const ring of [outer, ...holes]) {
+      let size = 0
+      for (const { x, y } of ring) {
+        size = Math.max(size, Math.abs(x - ring[0].x), Math.abs(y - ring[0].y))
+        furthest = Math.max(furthest, Math.abs(x), Math.abs(y))
+      }
+      if (size > 0) smallest = Math.min(smallest, size)
+    }
+  const wanted = Math.ceil(4 - Math.log10(smallest))
+  const exact = Math.floor(7.5 - Math.log10(furthest || 1))
+  return 10 ** Math.max(2, Math.min(wanted, exact))
+}
+
+function scaled(points: AnnotationPoint[], scale: number): Path64 {
   return points.map((p) => ({
-    x: Math.round(p.x * SCALE),
-    y: Math.round(p.y * SCALE),
+    x: Math.round(p.x * scale),
+    y: Math.round(p.y * scale),
   }))
 }
 
 // A ring doubling back on itself (a live-wire trace retracing its pixels)
 // leaves collinear spikes on which clipper2-ts's sweep never ends.
-function toPath64(points: AnnotationPoint[]): Path64 {
-  return trimCollinear(scaled(points))
+function toPath64(points: AnnotationPoint[], scale: number): Path64 {
+  let path = scaled(points, scale)
+  for (;;) {
+    const trimmed = trimCollinear(path) // may bring the next spike together
+    if (trimmed.length === path.length) return path
+    path = trimmed
+  }
 }
 
-function fromPath64(path: Path64): AnnotationPoint[] {
-  return path.map((p) => ({ x: p.x / SCALE, y: p.y / SCALE }))
+function fromPath64(path: Path64, scale: number): AnnotationPoint[] {
+  return path.map((p) => ({ x: p.x / scale, y: p.y / scale }))
 }
 
 function reversePath(path: Path64): Path64 {
@@ -40,17 +67,18 @@ function reversePath(path: Path64): Path64 {
 }
 
 function toSubjectPaths(
-  polygons: Array<{ outer: AnnotationPoint[]; holes?: AnnotationPoint[][] }>,
+  polygons: Shape[],
+  scale: number,
   reverseHoles = false,
 ): Paths64 {
   const paths: Paths64 = []
   for (const poly of polygons) {
-    const outerPath = toPath64(poly.outer)
+    const outerPath = toPath64(poly.outer, scale)
     if (outerPath.length < 3) continue
     paths.push(isPositive(outerPath) ? outerPath : reversePath(outerPath))
     if (poly.holes) {
       for (const hole of poly.holes) {
-        const holePath = toPath64(hole)
+        const holePath = toPath64(hole, scale)
         if (holePath.length < 3) continue
         if (reverseHoles) {
           paths.push(isPositive(holePath) ? reversePath(holePath) : holePath)
@@ -63,7 +91,7 @@ function toSubjectPaths(
   return paths
 }
 
-function extractPolyTree(tree: PolyTree64): PolygonWithHoles[] {
+function extractPolyTree(tree: PolyTree64, scale: number): PolygonWithHoles[] {
   const results: PolygonWithHoles[] = []
   for (let i = 0; i < tree.count; i++) {
     const outerNode = tree.child(i) as PolyPath64
@@ -72,20 +100,18 @@ function extractPolyTree(tree: PolyTree64): PolygonWithHoles[] {
     for (let j = 0; j < outerNode.count; j++) {
       const holeNode = outerNode.child(j) as PolyPath64
       if (!holeNode.polygon || holeNode.polygon.length < 3) continue
-      holes.push(fromPath64(holeNode.polygon))
+      holes.push(fromPath64(holeNode.polygon, scale))
       if (holeNode.count > 0) {
-        const nested = extractPolyTree(holeNode as unknown as PolyTree64)
+        const nested = extractPolyTree(holeNode as unknown as PolyTree64, scale)
         results.push(...nested)
       }
     }
-    results.push({ outer: fromPath64(outerNode.polygon), holes })
+    results.push({ outer: fromPath64(outerNode.polygon, scale), holes })
   }
   return results
 }
 
-export function clipperUnion(
-  polygons: Array<{ outer: AnnotationPoint[]; holes?: AnnotationPoint[][] }>,
-): PolygonWithHoles[] {
+export function clipperUnion(polygons: Shape[]): PolygonWithHoles[] {
   if (polygons.length === 0) return []
   if (
     polygons.length === 1 &&
@@ -93,18 +119,17 @@ export function clipperUnion(
   ) {
     return [{ outer: [...(polygons[0]?.outer ?? [])], holes: [] }]
   }
-  const subject = toSubjectPaths(polygons, true)
+  const scale = gridScale(polygons)
+  const subject = toSubjectPaths(polygons, scale, true)
   const tree = new PolyTree64()
   booleanOpWithPolyTree(ClipType.Union, subject, null, tree, FillRule.NonZero)
-  return extractPolyTree(tree)
+  return extractPolyTree(tree, scale)
 }
 
-export function clipperIntersects(
-  a: { outer: AnnotationPoint[]; holes?: AnnotationPoint[][] },
-  b: { outer: AnnotationPoint[]; holes?: AnnotationPoint[][] },
-): boolean {
-  const subjectPaths = toSubjectPaths([a])
-  const clipPaths = toSubjectPaths([b])
+export function clipperIntersects(a: Shape, b: Shape): boolean {
+  const scale = gridScale([a, b])
+  const subjectPaths = toSubjectPaths([a], scale)
+  const clipPaths = toSubjectPaths([b], scale)
   const tree = new PolyTree64()
   booleanOpWithPolyTree(
     ClipType.Intersection,
@@ -117,11 +142,12 @@ export function clipperIntersects(
 }
 
 export function clipperDifference(
-  subject: { outer: AnnotationPoint[]; holes?: AnnotationPoint[][] },
-  clip: { outer: AnnotationPoint[]; holes?: AnnotationPoint[][] },
+  subject: Shape,
+  clip: Shape,
 ): PolygonWithHoles[] {
-  const subjectPaths = toSubjectPaths([subject])
-  const clipPaths = toSubjectPaths([clip])
+  const scale = gridScale([subject, clip])
+  const subjectPaths = toSubjectPaths([subject], scale)
+  const clipPaths = toSubjectPaths([clip], scale)
   const tree = new PolyTree64()
   booleanOpWithPolyTree(
     ClipType.Difference,
@@ -130,7 +156,7 @@ export function clipperDifference(
     tree,
     FillRule.EvenOdd,
   )
-  return extractPolyTree(tree)
+  return extractPolyTree(tree, scale)
 }
 
 /** `subject` inside ring `clip`, even-odd: a self-crossing ring's lobes count. */
@@ -138,25 +164,35 @@ export function clipperIntersection(
   subject: PolygonWithHoles[],
   clip: AnnotationPoint[],
 ): PolygonWithHoles[] {
+  const scale = gridScale([...subject, { outer: clip }])
   const tree = new PolyTree64()
   booleanOpWithPolyTree(
     ClipType.Intersection,
-    toSubjectPaths(subject),
+    toSubjectPaths(subject, scale),
     // A collapsed ring (under 3 points) clips everything away.
-    toSubjectPaths([{ outer: clip }]),
+    toSubjectPaths([{ outer: clip }], scale),
     tree,
     FillRule.EvenOdd,
   )
-  return extractPolyTree(tree)
+  return extractPolyTree(tree, scale)
 }
+
+/** A stroke's size and reach, for gridScale: at least as wide as its brush. */
+const brushShape = (
+  [p, ...path]: AnnotationPoint[],
+  radius: number,
+): Shape => ({
+  outer: [p, ...path, { x: p.x + 2 * radius, y: p.y }],
+})
 
 export function clipperInflatePath(
   brushPath: AnnotationPoint[],
   radius: number,
 ): PolygonWithHoles[] {
   if (brushPath.length === 0 || radius <= 0) return []
-  const scaledRadius = Math.round(radius * SCALE)
-  const scaledBrush = scaled(brushPath)
+  const scale = gridScale([brushShape(brushPath, radius)])
+  const scaledRadius = Math.round(radius * scale)
+  const scaledBrush = scaled(brushPath, scale)
   const inflated = inflatePaths(
     [scaledBrush],
     scaledRadius,
@@ -166,19 +202,20 @@ export function clipperInflatePath(
   if (inflated.length === 0) return []
   const tree = new PolyTree64()
   booleanOpWithPolyTree(ClipType.Union, inflated, null, tree, FillRule.NonZero)
-  return extractPolyTree(tree)
+  return extractPolyTree(tree, scale)
 }
 
 export function clipperSubtractBrush(
-  subject: { outer: AnnotationPoint[]; holes?: AnnotationPoint[][] },
+  subject: Shape,
   brushPath: AnnotationPoint[],
   radius: number,
 ): PolygonWithHoles[] {
   if (brushPath.length === 0 || radius <= 0) {
     return [{ outer: [...subject.outer], holes: [...(subject.holes ?? [])] }]
   }
-  const scaledRadius = Math.round(radius * SCALE)
-  const scaledBrush = scaled(brushPath)
+  const scale = gridScale([subject, brushShape(brushPath, radius)])
+  const scaledRadius = Math.round(radius * scale)
+  const scaledBrush = scaled(brushPath, scale)
   const inflated = inflatePaths(
     [scaledBrush],
     scaledRadius,
@@ -188,7 +225,7 @@ export function clipperSubtractBrush(
   if (inflated.length === 0) {
     return [{ outer: [...subject.outer], holes: [...(subject.holes ?? [])] }]
   }
-  const subjectPaths = toSubjectPaths([subject])
+  const subjectPaths = toSubjectPaths([subject], scale)
   // A brush that misses the subject leaves it as given: a Difference would
   // still snap every vertex to the clipper grid, and isAnnotationErased would
   // then read an untouched shape as erased.
@@ -211,7 +248,7 @@ export function clipperSubtractBrush(
     tree,
     FillRule.EvenOdd,
   )
-  return extractPolyTree(tree)
+  return extractPolyTree(tree, scale)
 }
 
 /**
@@ -221,23 +258,28 @@ export function clipperSubtractBrush(
  * inside none of its holes.
  */
 export function clipperRegionArea(polygons: PolygonWithHoles[]): number {
-  // precision 4: 0.1 um in mm, while scaled products stay exact in doubles.
+  const scale = gridScale(polygons)
   const region = (ring: AnnotationPoint[]) =>
-    booleanOpD(ClipType.Union, [ring], null, FillRule.EvenOdd, 4)
+    booleanOp(
+      ClipType.Union,
+      toSubjectPaths([{ outer: ring }], scale),
+      null,
+      FillRule.EvenOdd,
+    )
   // Clipper's output rings wind consistently, so NonZero unions overlapping
   // holes, and overlapping pieces.
   const pieces = polygons.flatMap((poly) =>
-    booleanOpD(
+    booleanOp(
       ClipType.Difference,
       region(poly.outer),
       poly.holes.flatMap(region),
       FillRule.NonZero,
-      4,
     ),
   )
-  return Math.abs(
-    areaPathsD(booleanOpD(ClipType.Union, pieces, null, FillRule.NonZero, 4)),
+  const area = areaPaths(
+    booleanOp(ClipType.Union, pieces, null, FillRule.NonZero),
   )
+  return Math.abs(area) / scale ** 2
 }
 
 /**
@@ -256,13 +298,14 @@ export function polygonBoolean(
     intersection: ClipType.Intersection,
     xor: ClipType.Xor,
   }[op]
+  const scale = gridScale([...a, ...b])
   const tree = new PolyTree64()
   booleanOpWithPolyTree(
     type,
-    toSubjectPaths([...a], true),
-    toSubjectPaths([...b], true),
+    toSubjectPaths([...a], scale, true),
+    toSubjectPaths([...b], scale, true),
     tree,
     FillRule.NonZero,
   )
-  return extractPolyTree(tree)
+  return extractPolyTree(tree, scale)
 }

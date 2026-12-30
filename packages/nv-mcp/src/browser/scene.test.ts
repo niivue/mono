@@ -76,18 +76,22 @@ describe('sceneState', () => {
     })
   })
 
-  it('names the unit of a micrometre volume, whose coordinates are not converted', async () => {
-    const view = fakeView({
-      volumes: [{ name: 'heart.nii', hdr: { xyzt_units: 11 } }],
-    })
-    expect(sceneState(host(view)).crosshair).toEqual({
-      mm: [0, 0, 0],
-      unit: 'um',
-    })
-    expect(await coreHandlers(host(view)).where_am_i({})).toMatchObject({
-      crosshair: { unit: 'um' },
-      description: 'Crosshair at 0, 0, 0 um.',
-    })
+  it('describes a position to about the voxel size', async () => {
+    const at = async (voxel: number) =>
+      (
+        (await coreHandlers(
+          host(
+            fakeView({
+              volumes: [
+                { name: 'v.nii', pixDimsRAS: [3, voxel, voxel, voxel] },
+              ],
+              getCrosshairPos: () => [12.34567, 0, -0.2],
+            }),
+          ),
+        ).where_am_i({})) as { description: string }
+      ).description
+    expect(await at(1)).toBe('Crosshair at 12, 0, 0 mm.')
+    expect(await at(0.00065)).toBe('Crosshair at 12.346, 0, -0.2 mm.')
   })
 
   it('is empty before a volume is loaded', () => {
@@ -232,7 +236,7 @@ describe('go_to_region', () => {
       coreHandlers(
         host(
           fakeView({
-            volumes: [{ name: 'heart.nii', hdr: { xyzt_units: 11 } }],
+            volumes: [{ name: 'heart.nii', spatialUnit: 3 }],
           }),
         ),
       ).go_to_region({ region: 'Insula_L' }),
@@ -1057,7 +1061,7 @@ describe('set_labels', () => {
       coreHandlers(
         host(
           fakeView({
-            volumes: [{ name: 'heart.nii', hdr: { xyzt_units: 11 } }],
+            volumes: [{ name: 'heart.nii', spatialUnit: 3 }],
           }),
           { labels },
         ),

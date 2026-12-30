@@ -88,7 +88,7 @@ import type {
   VolumeToLoad,
   VolumeUpdate,
 } from './view'
-import { worldUnit } from './view'
+import { mmText } from './view'
 import { slideState, viewportHandlers } from './viewport'
 import { within } from './wait'
 
@@ -102,7 +102,7 @@ export function sceneState(host: NiiVueHost): TabState {
   return {
     volume,
     crosshair: volume
-      ? { mm: Array.from(view.getCrosshairPos()), unit: worldUnit(view) }
+      ? { mm: Array.from(view.getCrosshairPos()), unit: 'mm' }
       : null,
     plane: volume ? planeState(host) : null,
     ...(host.controls
@@ -515,14 +515,14 @@ export function coreHandlers(host: NiiVueHost): Handlers {
     return depth
   }
 
-  /** Tells the host what loaded, draws it, and gives the scene's extent in world units. */
+  /** Tells the host what loaded, draws it, and gives the scene's extent in mm. */
   const loadedBounds = (url: string, name: string, mni: boolean) => {
     host.loaded?.({ url, name, mni })
     host.beforeAnswer?.()
     view.drawScene()
     const min = Array.from(view.model.scene2mm([0, 0, 0]))
     const max = Array.from(view.model.scene2mm([1, 1, 1]))
-    return { mm: { min, max }, unit: worldUnit(view) }
+    return { mm: { min, max }, unit: 'mm' }
   }
 
   /** The atlas, refusing when the loaded volume is not in MNI space. */
@@ -530,7 +530,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
     const loaded = await requireAtlas()
     if (
       (host.atlasApplies && !host.atlasApplies()) ||
-      worldUnit(view) !== 'mm'
+      (view.volumes[0]?.spatialUnit ?? 2) !== 2
     ) {
       throw new Error(
         'The loaded volume is not in MNI space, so the atlas does not apply to it. Load one that is.',
@@ -554,8 +554,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
 
   const describe = async (): Promise<string> => {
     if (host.describe) return await host.describe()
-    const mm = Array.from(view.getCrosshairPos()).map((v) => Math.round(v))
-    return `Crosshair at ${mm.join(', ')} ${worldUnit(view)}.`
+    return `Crosshair at ${mmText(view, view.getCrosshairPos())} mm.`
   }
 
   const handlers: Handlers = {
@@ -593,7 +592,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         bounds,
         crosshair: {
           mm: Array.from(view.getCrosshairPos()),
-          unit: worldUnit(view),
+          unit: 'mm',
         },
       }
     },
@@ -715,7 +714,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       return {
         volume,
         volumes: volumesShown(),
-        crosshair: { mm, unit: worldUnit(view), frac },
+        crosshair: { mm, unit: 'mm', frac },
         plane: planeState(host),
         camera: camera(view),
         ...(hasLayout(view) ? { view: viewState(view) } : {}),
@@ -772,7 +771,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       host.announce?.(description)
       return {
         region: summary(region),
-        landed: { mm: target, unit: worldUnit(view), frac },
+        landed: { mm: target, unit: 'mm', frac },
         snapped,
         plane: {
           name: plane.name,
@@ -888,7 +887,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         volumes: volumesShown(),
         crosshair: {
           mm: Array.from(view.getCrosshairPos()),
-          unit: worldUnit(view),
+          unit: 'mm',
         },
       }
     },
@@ -917,7 +916,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       }
       if (frac.some((f) => !Number.isFinite(f) || f < 0 || f > 1)) {
         throw new Error(
-          `${vox ? `Voxel [${vox.join(', ')}]` : `[${mm.join(', ')}] ${worldUnit(view)}`} lies outside the loaded volume.`,
+          `${vox ? `Voxel [${vox.join(', ')}]` : `[${mm.join(', ')}] mm`} lies outside the loaded volume.`,
         )
       }
       const depth = moveTo(frac, plane)
@@ -926,7 +925,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       const description = label ? `${label}. ${place}` : place
       host.announce?.(description)
       return {
-        landed: { mm, unit: worldUnit(view), frac, ...(vox ? { vox } : {}) },
+        landed: { mm, unit: 'mm', frac, ...(vox ? { vox } : {}) },
         plane: {
           name: plane.name,
           depth,
@@ -958,7 +957,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       return {
         crosshair: {
           mm: Array.from(view.getCrosshairPos()),
-          unit: worldUnit(view),
+          unit: 'mm',
           frac,
         },
       }
@@ -1099,7 +1098,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
           )
         if (!view.centerRenderOnMM(centre))
           throw new Error(
-            `The render could not be centred on [${centre.join(', ')}] ${worldUnit(view)}.`,
+            `The render could not be centred on [${centre.join(', ')}] mm.`,
           )
         changed = true
       }
@@ -1121,7 +1120,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
         ...(view.renderPivotMM
           ? { pivot: Array.from(view.renderPivotMM) }
           : {}),
-        unit: worldUnit(view),
+        unit: 'mm',
         ...(view.opts?.globalCamera
           ? { globalCamera: reportedCamera(view.opts.globalCamera) }
           : {}),
@@ -1461,7 +1460,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       view.drawScene()
       return {
         labels: placed.map(({ boxMM: _box, ...label }) => label),
-        unit: worldUnit(view),
+        unit: 'mm',
         ...(dimOthers !== undefined && placed.length > 0 ? { dimOthers } : {}),
       }
     },
@@ -1740,7 +1739,7 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       const moveCrosshair = flag(params, 'move_crosshair') ?? false
       const mm = await view.pickAt(at[0], at[1], { moveCrosshair })
       if (!mm) return { canvas: at, mm: null }
-      const picked = { canvas: at, mm: Array.from(mm), unit: worldUnit(view) }
+      const picked = { canvas: at, mm: Array.from(mm), unit: 'mm' }
       if (!moveCrosshair) return picked
       host.moved?.(Array.from(view.crosshairPos))
       // where_am_i's crosshair can differ from the pick: NiiVue may snap it to a voxel centre.

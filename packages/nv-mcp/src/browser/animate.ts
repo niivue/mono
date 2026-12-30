@@ -21,9 +21,9 @@ import { pickIndex } from './pick'
 import {
   type AnimationTarget,
   type Handlers,
+  mmText,
   type NiiVueHost,
   type View,
-  worldUnit,
 } from './view'
 
 const EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const
@@ -174,11 +174,10 @@ export function animateHandlers(host: NiiVueHost): Handlers {
     const said: string[] = []
     try {
       if (target.crosshairMM) {
-        const mm = Array.from(view.getCrosshairPos(), (v) => Math.round(v))
         said.push(
           host.describe
             ? await host.describe()
-            : `Crosshair at ${mm.join(', ')} ${worldUnit(view)}.`,
+            : `Crosshair at ${mmText(view, view.getCrosshairPos())} mm.`,
         )
       }
     } catch {
@@ -262,8 +261,8 @@ function stateOf(host: NiiVueHost) {
       azimuth,
       elevation,
     },
-    crosshairMM: Array.from(view.getCrosshairPos(), (v) => round(v)),
-    unit: worldUnit(view),
+    crosshairMM: Array.from(view.getCrosshairPos()),
+    unit: 'mm',
   }
 }
 
@@ -275,9 +274,4 @@ function cameraOf(view: View) {
       ? { zoom: view.scaleMultiplier }
       : {}),
   }
-}
-
-/** A millimetre to a hundredth. */
-function round(v: number): number {
-  return Math.round(v * 100) / 100
 }

@@ -15,7 +15,10 @@ export function createDrawingVolume(backgroundVolume: NVImage): NVImage {
   clonedHdr.dims[6] = 1
   const nVox3D = clonedHdr.dims[1] * clonedHdr.dims[2] * clonedHdr.dims[3]
   const img = new Uint8Array(nVox3D)
-  return NVVolume.nii2volume(clonedHdr, img, 'drawing')
+  const drawing = NVVolume.nii2volume(clonedHdr, img, 'drawing')
+  drawing.spatialUnit = backgroundVolume.spatialUnit
+  drawing.isOrientationUnknown = backgroundVolume.isOrientationUnknown
+  return drawing
 }
 
 export function getDrawingBitmap(vol: NVImage): Uint8Array {

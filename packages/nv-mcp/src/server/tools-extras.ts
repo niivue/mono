@@ -1,6 +1,6 @@
 /**
  * The tools on the canvas as a whole: its 2D pan and zoom, mapping
- * points between pixels, world units and voxels, the slide plane of a
+ * points between pixels, mm and voxels, the slide plane of a
  * whole-slide image, the statistics of chunked streaming, and saving or
  * loading the scene and its parts.
  */
@@ -40,13 +40,11 @@ export const EXTRA_SCHEMAS = {
       .length(2)
       .optional()
       .describe(
-        'A pixel on the canvas, [x, y]: says what tile is there and where it is in world units.',
+        'A pixel on the canvas, [x, y]: says what tile is there and where it is in mm.',
       ),
-    mm: triple(
-      'A point in world units: says where it lands on the canvas.',
-    ).optional(),
+    mm: triple('A point in mm: says where it lands on the canvas.').optional(),
     vox: triple(
-      'A voxel of the base volume, [i, j, k]: says where it is in world units and on the canvas.',
+      'A voxel of the base volume, [i, j, k]: says where it is in mm and on the canvas.',
     ).optional(),
   },
   pick_point: {
@@ -224,6 +222,12 @@ export const EXTRA_SCHEMAS = {
       .describe(
         'What fills the settings the document leaves out: the defaults, or what the page has now.',
       ),
+    unit: z
+      .enum(['um', 'mm', 'm'])
+      .optional()
+      .describe(
+        'The unit of positions in a document from before version 12, overriding what its volumes state.',
+      ),
   },
   get_custom_data: { ...TAB_ARG },
   set_custom_data: {
@@ -250,8 +254,8 @@ export function registerExtraTools(
   registerSimple(server, context, 'map_point', {
     title: 'Map a point',
     description:
-      'Maps a point between the canvas, world units and voxels: a pixel says what tile is under ' +
-      'it and where that is in the volume; a point in world units or a voxel says where it lands ' +
+      'Maps a point between the canvas, mm and voxels: a pixel says what tile is under ' +
+      'it and where that is in the volume; a point in mm or a voxel says where it lands ' +
       'on the canvas.',
     inputSchema: EXTRA_SCHEMAS.map_point,
     readOnly: true,
@@ -273,7 +277,7 @@ export function registerExtraTools(
       }
       if (mm === null) return 'Nothing is drawn under that pixel.'
       if (!mm) return undefined
-      const at = `Picked ${mm.map((v) => Math.round(v)).join(', ')} ${unit}.`
+      const at = `Picked ${mm.map((v) => Number(v.toPrecision(6))).join(', ')} ${unit}.`
       return where?.description ? `${at} ${where.description}` : at
     },
   })

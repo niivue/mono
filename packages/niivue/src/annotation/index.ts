@@ -127,7 +127,10 @@ function _lineIntersection(
   p4: AnnotationPoint,
 ): AnnotationPoint | null {
   const denom = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x)
-  if (Math.abs(denom) < 1e-7) return null
+  // Relative to the segments, so a loop a few nanometers wide still closes.
+  const lengths =
+    Math.hypot(p1.x - p2.x, p1.y - p2.y) * Math.hypot(p3.x - p4.x, p3.y - p4.y)
+  if (!(Math.abs(denom) > 1e-7 * Math.min(1, lengths))) return null
   const t =
     ((p1.x - p3.x) * (p3.y - p4.y) - (p1.y - p3.y) * (p3.x - p4.x)) / denom
   const u =
@@ -201,15 +204,15 @@ export function measureAnnotation(
   label = 1,
   group = 'default',
   type?: 'measureAngle',
+  width = style.strokeWidth,
 ): VectorAnnotation | null {
   const [a, b, c] = mm
   if (!a || !b) return null
   const [p0, p1, p2] = mm.map((p) => mmToSlice2D(p, sliceType))
   if (!p0 || !p1) return null
-  const w = style.strokeWidth
   const polygons = [
-    ...generateShape('measureLine', p0, p1, w),
-    ...(p2 ? generateShape('measureLine', p1, p2, w) : []),
+    ...generateShape('measureLine', p0, p1, width),
+    ...(p2 ? generateShape('measureLine', p1, p2, width) : []),
   ]
   if (polygons.length === 0 || (p2 && polygons.length < 2)) return null
   const sub = (u: readonly number[], v: readonly number[]) =>
@@ -238,7 +241,7 @@ export function measureAnnotation(
     type: c || type ? 'measureAngle' : 'measureLine',
     start: p0,
     end: p1,
-    width: w,
+    width,
     ...(p2 ? { start2: p1, end2: p2 } : {}),
   }
   if (measured)

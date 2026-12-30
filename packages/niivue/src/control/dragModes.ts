@@ -13,6 +13,7 @@ import type { DragReleaseInfo, VectorAnnotation } from '@/NVTypes'
 import { computeTolerance } from '@/view/NVAnnotation'
 import * as NVSliceLayout from '@/view/NVSliceLayout'
 import { projectMMToCanvas, tilePlane } from '@/view/sliceUtils'
+import { strokeUnitMM } from '@/volume/utils'
 import { tileFootprint } from './tileFootprint'
 
 /**
@@ -751,6 +752,7 @@ function measurePreview(
     cfg.activeLabel,
     cfg.activeGroup,
     type,
+    cfg.style.strokeWidth * strokeUnitMM(ctrl.model.volumes),
   )
 }
 

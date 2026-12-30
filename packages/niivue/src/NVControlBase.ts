@@ -32,6 +32,7 @@ import {
   clientToBoundsPixel,
   commitAnnotation,
   type ExplodedBlockPick,
+  minShapeMM,
   pickExplodedBlock,
   removeInteractionListeners,
   renderPickRay,
@@ -67,6 +68,7 @@ import {
   type SourceRestore,
   savedDescriptor,
 } from '@/documentSources'
+import { scaleDocumentWorld } from '@/documentUnits'
 import {
   createDrawingVolume,
   getDrawingBitmap,
@@ -161,6 +163,7 @@ import type {
   FocusBox,
   HeroPosition,
   ImageFromUrlOptions,
+  LengthUnit,
   LodCompensationLevel,
   LodCompensationReport,
   LUT,
@@ -304,23 +307,28 @@ import type {
 } from '@/volume/transforms'
 import * as NVVolumeTransforms from '@/volume/transforms'
 import {
+  adoptSpatialUnits,
   affineColumnSpacing,
-  affineInUnitOf,
   calculateWorldExtents,
   calMinMaxFrame,
   cloneNiftiHeader,
   dimsForFrames,
+  exportHeader,
   frameHistogram,
   headerInDisplayOrder,
+  impliedUnit,
+  initVolumeGeometry,
   isSameGrid,
   remapDrawingToRAS,
   reorientDrawingToNative,
   reorientDrawingToRAS,
   repairGeometry,
+  scaleAffine,
   shownFrame,
   spatialCode,
+  spatialUnit,
+  strokeUnitMM,
   transformFields,
-  unifySpatialUnits,
   volumeTR,
   voxelsInDisplayOrder,
 } from '@/volume/utils'
@@ -577,16 +585,36 @@ type PreparedDocumentVolume = {
   index: number
   entry: NVDocument.NVDocumentVolume
   image?: NVImage
+  /** What `resolveUrl` gave for its link, when a file. */
+  file?: File
   /** Its source, when streamed: it then has no `image`. */
   stream?: ChunkedVolumeSource
 } | null
 
-/** The spatial code of a document's first volume that states a unit, or 0. */
-function documentSpatialUnit(volumes: PreparedDocumentVolume[]): number {
-  for (const p of volumes) {
-    const xyzt = p?.image?.hdr.xyzt_units ?? p?.stream?.xyztUnits ?? 10
-    const code = p && (p.entry.spatialUnit ?? spatialCode(xyzt))
+/**
+ * Before v12 a document's world positions were in the unit of its scene: that of
+ * its first volume that states one, which may be one that failed to load.
+ */
+function documentSpatialUnit(
+  saved: readonly NVDocument.NVDocumentVolume[],
+  volumes: PreparedDocumentVolume[],
+): number {
+  for (const [i, v] of saved.entries()) {
+    const { image, stream, entry, file } = volumes[i] ?? {}
+    const xyzt =
+      v.data?.hdr?.xyzt_units ?? (stream ? (stream.xyztUnits ?? 10) : 0)
+    const code = v.spatialUnit ?? image?.spatialUnit ?? spatialCode(xyzt)
+    // The NRRD reader used to convert um to mm where there were directions.
+    if (code === 3 && image?.hdr.sform_code && !v.spatialUnit && !v.data) {
+      const { url = '', name } = entry ?? v
+      const { ext } = NVVolume.volumeFormat(file ?? url, name)
+      if (ext === 'NRRD' || ext === 'NHDR') return 2
+    }
     if (code) return code
+    if (!volumes[i] && !v.data?.hdr)
+      log.warn(
+        'loadDocument: the unit of a volume that did not load is unknown; pass `spatialUnit` if positions are off',
+      )
   }
   return 0
 }
@@ -1411,8 +1439,7 @@ export default class NiiVue extends EventTarget {
    * convention and the CSS-pixel/devicePixelRatio conversion.
    *
    * Returns null when the point misses every tile, lands on a 3D render tile,
-   * or nothing is loaded. World coordinates are in the scene's
-   * unit: that of the first volume that states one (`xyzt_units`), else mm.
+   * or nothing is loaded.
    */
   canvasToMM(
     canvasX: number,
@@ -2157,7 +2184,7 @@ export default class NiiVue extends EventTarget {
   /**
    * Calibrate annotation labels (a host's user calibration): lengths times
    * `scale` in `lengthUnit`, areas times scale² in `areaUnit`. Presentation
-   * only: annotation geometry and stats stay native. null: native units.
+   * only: annotation geometry and stats stay in mm. null: the background's unit.
    */
   get annotationCalibration(): AnnotationCalibration | null {
     return this.model.annotationCalibration
@@ -3460,15 +3487,17 @@ export default class NiiVue extends EventTarget {
     const { shape } = annotation
     let ann = { ...annotation }
     if (annotation.polygons.length === 0 && shape && shape.type !== 'text') {
-      const width = shape.width ?? annotation.style.strokeWidth
+      const width =
+        shape.width ?? annotation.style.strokeWidth * strokeUnitMM(this.volumes)
       const polygons = Annotation.generateShape(
         shape.type,
         shape.start,
         shape.end,
         width,
+        minShapeMM(this.model),
       )
       // Selection puts a line's width handle at shape.width (2 when unset).
-      const isLine = shape.type === 'line' || shape.type === 'arrow'
+      const isLine = ['line', 'arrow', 'measureLine'].includes(shape.type)
       ann = {
         ...annotation,
         polygons,
@@ -3615,6 +3644,7 @@ export default class NiiVue extends EventTarget {
         ? { tolerance: computeTolerance(this.model, plane.normal) }
         : {}),
       metrics: this.view?.fontRenderer.metrics ?? undefined,
+      unitMM: strokeUnitMM(this.volumes),
     })
   }
 
@@ -4576,7 +4606,7 @@ export default class NiiVue extends EventTarget {
     // The new set replaces the old one, so ids only need to be unique within it
     // (the same URL listed twice gets `<id>` and `<id>-2`).
     assignUniqueVolumeIds(loaded)
-    unifySpatialUnits(loaded)
+    adoptSpatialUnits(loaded)
     // Atomic swap: keep refs to the old volumes so we can release their GPU
     // resources AFTER the new bind groups are live. Replace the model's
     // volume array in place — the view's bind groups still point at the old
@@ -5539,6 +5569,9 @@ export default class NiiVue extends EventTarget {
       options.frame4D = Math.max(0, Math.min(options.frame4D, maxFrame))
     }
     Object.assign(volumes[volumeIndex], options)
+    const drawing = this._drawingOn(volumeIndex)
+    if (drawing && 'isOrientationUnknown' in options)
+      drawing.isOrientationUnknown = options.isOrientationUnknown
     NVCmaps.resolveDefaultWindow(volumes[volumeIndex])
     if (options.colormap !== undefined) {
       NVModel.applyColormap(volumes[volumeIndex], options.colormap)
@@ -5615,19 +5648,43 @@ export default class NiiVue extends EventTarget {
     )
   }
 
+  /** The drawing, when it is on this volume's grid and so moves with it. */
+  private _drawingOn(volumeIndex: number): NVImage | null {
+    const { drawingVolume, volumes } = this.model
+    return volumeIndex === 0 &&
+      String(drawingVolume?.hdr.affine) === String(volumes[0].hdr.affine)
+      ? drawingVolume
+      : null
+  }
+
   private async _applyVolumeAffine(
     volumeIndex: number,
     nextAffine: (volume: NVImage) => number[][],
     restoreForms = false,
   ): Promise<void> {
     const volume = this._getVolumeOrThrow(volumeIndex)
-    this._setVolumeAffine(volume, nextAffine(volume))
-    // Back where it loaded, so the loaded codes and qform apply again;
-    // _setVolumeAffine already restored pixDims[1..3]
-    if (restoreForms && volume.originalForms) {
-      const { qfac, pixDims: _, ...forms } = volume.originalForms
-      Object.assign(volume.hdr, forms)
-      volume.hdr.pixDims[0] = qfac
+    const drawing = this._drawingOn(volumeIndex)
+    const was = { ...drawing } as NVImage
+    const affine = nextAffine(volume)
+    for (const vol of drawing ? [volume, drawing] : [volume]) {
+      this._setVolumeAffine(vol, affine)
+      // Back where it loaded, so the loaded codes and qform apply again;
+      // _setVolumeAffine already restored pixDims[1..3]
+      if (restoreForms && volume.originalForms) {
+        const { qfac, pixDims: _, ...forms } = volume.originalForms
+        Object.assign(vol.hdr, forms)
+        vol.hdr.pixDims[0] = qfac
+      }
+    }
+    // The bitmap is in displayed order, which a rotation can change.
+    if (drawing && String(drawing.permRAS) !== String(was.permRAS)) {
+      const native = reorientDrawingToNative(was, getDrawingBitmap(was))
+      // In place: an extension can hold the buffer.
+      getDrawingBitmap(drawing).set(reorientDrawingToRAS(drawing, native))
+      this._clearDrawUndo()
+      this._drawUndoBase = null
+      this.refreshDrawing()
+      this._emitDrawingChanged('update')
     }
     this._emitVolumeAffineUpdate(volumeIndex, volume)
     await this.updateVolumeAffineOnly()
@@ -5890,6 +5947,7 @@ export default class NiiVue extends EventTarget {
   private _setVolumeAffine(volume: NVImage, affine: number[][]): void {
     if (volume === this.model.getVolumes()[0]) this._baseAffineMoved = true
     volume._edited = true // a copy must embed the moved volume
+    volume.hdr = cloneNiftiHeader(volume.hdr) // another viewer may share it
     const next = NVTransforms.copyAffine(affine) // validates before pixDims change
     const moved = volume.hdr.affine.some((row, i) =>
       row.some((value, j) => value !== next[i][j]),
@@ -5897,7 +5955,6 @@ export default class NiiVue extends EventTarget {
     const { originalAffine } = volume
     const originalPixDims = volume.originalForms?.pixDims
     if (originalAffine && originalPixDims) {
-      volume.hdr.pixDims = [...volume.hdr.pixDims] // a header copy may share it
       const origNorms = affineColumnSpacing(originalAffine)
       const newNorms = affineColumnSpacing(next)
       for (let j = 0; j < 3; j++) {
@@ -5929,21 +5986,7 @@ export default class NiiVue extends EventTarget {
         volume.hdr.qform_code = volume.hdr.sform_code
       } else volume.hdr.qform_code = 0
     }
-    NVTransforms.calculateRAS(volume)
-    if (!volume.pixDimsRAS || !volume.dimsRAS) {
-      throw new Error('calculateRAS failed to set pixDimsRAS/dimsRAS')
-    }
-    const dimsMM = [
-      volume.pixDimsRAS[1] * volume.dimsRAS[1],
-      volume.pixDimsRAS[2] * volume.dimsRAS[2],
-      volume.pixDimsRAS[3] * volume.dimsRAS[3],
-    ]
-    const longestAxis = Math.max(dimsMM[0], dimsMM[1], dimsMM[2])
-    volume.volScale = [
-      dimsMM[0] / longestAxis,
-      dimsMM[1] / longestAxis,
-      dimsMM[2] / longestAxis,
-    ]
+    initVolumeGeometry(volume)
     const { extentsMin, extentsMax } = calculateWorldExtents(
       volume.hdr.dims.slice(1, 4),
       new Float32Array(volume.hdr.affine.flat()),
@@ -6847,8 +6890,7 @@ export default class NiiVue extends EventTarget {
    * Crosshair position in **RAS world millimetres** (x = right, y = anterior,
    * z = superior), converted from the scene-fraction {@link crosshairPos}.
    * Pairs with {@link setCrosshairPos}, which takes the same units.
-   * World coordinates are in the scene's unit: that of the first volume that
-   * states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
+   * It is in mm whatever unit the volumes were saved in.
    * @example const [x, y, z] = nv1.getCrosshairPos() // mm
    */
   getCrosshairPos(): [number, number, number] {
@@ -6866,8 +6908,7 @@ export default class NiiVue extends EventTarget {
    *
    * Replaces the 0.6x `nv.scene.crosshairPos = nv.mm2frac(mm)`: pass the mm
    * directly. To set a fraction instead, assign {@link crosshairPos}.
-   * World coordinates are in the scene's unit: that of the first volume that
-   * states one (`xyzt_units`, e.g. micrometers for OME-TIFF), else mm.
+   * It is in mm whatever unit the volumes were saved in.
    * @param pos - [x, y, z] in world mm
    * @example nv1.setCrosshairPos([0, -18, 12]) // mm
    */
@@ -8232,9 +8273,10 @@ export default class NiiVue extends EventTarget {
     if (!this._checkBounds(meshes, meshIndex, 'Mesh')) return
     const ext = NVLoader.getFileExt(filename)
     const mesh = meshes[meshIndex]
+    const scale = NVMesh.unitMM(mesh.spatialUnit)
     const buffer = await NVMesh.writeMesh(
       ext,
-      mesh.positions,
+      scale === 1 ? mesh.positions : mesh.positions.map((v) => v / scale),
       mesh.indices,
       options,
     )
@@ -8451,22 +8493,23 @@ export default class NiiVue extends EventTarget {
       return false
     }
     if (!this._checkBounds(volumes, volumeByIndex, 'Volume')) return false
-    // A drawing is on the background's grid.
-    const volume = volumes[isSaveDrawing ? 0 : volumeByIndex]
+    // A drawing keeps its own grid when another volume becomes the background.
+    const volume = isSaveDrawing
+      ? this.model.drawingVolume
+      : volumes[volumeByIndex]
+    if (!volume) {
+      log.debug('No drawing open')
+      return false
+    }
     const outName = filename || 'image.nii'
     // Readers ignore the affine of a NIfTI with both transform codes 0, so a
     // picture stored top row first would reopen upside down.
     const isDisplayOrder =
       !!volume.isOrientationUnknown && /\.nii(\.gz)?$/i.test(outName)
-    let hdr = volume.hdr
+    let { hdr } = volume
     let imgBuffer: ArrayBuffer
     if (isSaveDrawing) {
-      if (!this.model.drawingVolume) {
-        log.debug('No drawing open')
-        return false
-      }
-      // Use the drawing volume's own header
-      hdr = JSON.parse(JSON.stringify(this.model.drawingVolume.hdr))
+      hdr = cloneNiftiHeader(hdr)
       hdr.datatypeCode = 2 // DT_UINT8
       hdr.numBitsPerVoxel = 8
       hdr.scl_slope = 1.0
@@ -8482,7 +8525,7 @@ export default class NiiVue extends EventTarget {
         hdr.intent_name = 'freesurfer'
       }
       // The bitmap is in displayed (RAS) order.
-      const bitmap = getDrawingBitmap(this.model.drawingVolume)
+      const bitmap = getDrawingBitmap(volume)
       // Copied: the bitmap can be a view of a larger buffer.
       imgBuffer = new Uint8Array(
         isDisplayOrder ? bitmap : reorientDrawingToNative(volume, bitmap),
@@ -8512,6 +8555,7 @@ export default class NiiVue extends EventTarget {
         )
     }
     if (isDisplayOrder) hdr = headerInDisplayOrder(volume, hdr)
+    hdr = exportHeader(volume, hdr)
     const buffer = await NVVolume.writeVolume(outName, hdr, imgBuffer, {
       isOrientationUnknown: isDisplayOrder,
     })
@@ -8571,7 +8615,7 @@ export default class NiiVue extends EventTarget {
           volume.img,
           options,
         )
-        return NVVolume.nii2volume(
+        const result = NVVolume.nii2volume(
           hdr,
           img,
           volume.name ? `${volume.name}_${name}` : name,
@@ -8579,6 +8623,8 @@ export default class NiiVue extends EventTarget {
           undefined,
           volume.isOrientationUnknown,
         )
+        result.spatialUnit = volume.spatialUnit
+        return result
       }
     }
     return result
@@ -9424,11 +9470,14 @@ export default class NiiVue extends EventTarget {
         sameDims && (!hasTransform || isSameGrid(affine, back.hdr.affine, nd))
           ? reorientDrawingToRAS(own ?? back, imgData)
           : remapDrawingToRAS(back, imgData, nd, affine)
-      const affine = affineInUnitOf(nii, back)
-      let drawImg = place(affine)
+      // Without a unit of its own, a drawing is in the background's.
+      const from = spatialCode(nii.hdr.xyzt_units) || impliedUnit(nii.hdr, back)
+      const toMM = (code: number) =>
+        scaleAffine(nii.hdr.affine, spatialUnit(code).mm)
+      let drawImg = place(toMM(from))
       // A tool can copy the background's affine but label it with another unit.
-      if (typeof drawImg === 'string' && affine !== nii.hdr.affine) {
-        const asStored = place(nii.hdr.affine)
+      if (typeof drawImg === 'string' && from !== back.spatialUnit) {
+        const asStored = place(toMM(back.spatialUnit ?? 0))
         if (typeof asStored !== 'string') drawImg = asStored
       }
       if (typeof drawImg === 'string') {
@@ -10059,6 +10108,9 @@ export default class NiiVue extends EventTarget {
       fill?: SettingsFillPolicy
       resolveUrl?: DocumentUrlResolver
       resolveSource?: DocumentSourceResolver
+      /** Unit of the positions of a document from before v12, when what it
+       * recorded is missing or wrong (default: found from its volumes). */
+      spatialUnit?: LengthUnit
     },
   ): Promise<void> {
     const resolveUrl = options?.resolveUrl
@@ -10185,7 +10237,7 @@ export default class NiiVue extends EventTarget {
             )
             renameColormaps(image, names.unalias)
             if (saved) await attachFrameSource(image, saved, restore)
-            volumes.push({ index, entry, image })
+            volumes.push({ index, entry, image, file: linked?.file })
           } catch (err) {
             if (load.signal.aborted) return
             errors.push(
@@ -10245,7 +10297,24 @@ export default class NiiVue extends EventTarget {
     this._documentTail = load
     try {
       const firstStream = volumes.findIndex((p) => p?.stream)
-      const spatialUnit = documentSpatialUnit(volumes)
+      if (doc.version < 12) {
+        const saved = doc.volumes ?? []
+        const code = options?.spatialUnit
+          ? { m: 1, mm: 2, um: 3 }[options.spatialUnit]
+          : documentSpatialUnit(saved, volumes)
+        const { mm } = spatialUnit(code)
+        scaleDocumentWorld(doc, mm, options?.fill ?? this._settingsFillPolicy)
+        const unit = ({ 0.001: 'um', 1000: 'm' } as const)[mm]
+        if (unit) {
+          // Volumes that state no unit were in the scene's too.
+          for (const p of volumes)
+            if (p && !p.image?.spatialUnit) p.entry.spatialUnit ||= code
+          for (const mesh of meshes) {
+            NVMesh.scaleMesh(mesh, mm)
+            mesh.spatialUnit = unit
+          }
+        }
+      }
       const rest = firstStream < 0 ? [] : volumes.splice(firstStream)
       // A listener may start another load, so none runs until the scene is whole.
       const held: Event[] = []
@@ -10255,16 +10324,13 @@ export default class NiiVue extends EventTarget {
         committed = this._commitDocument(doc, restore, {
           volumes,
           rest,
-          spatialUnit,
           meshes,
           errors,
           atStart,
           fill: options?.fill ?? this._settingsFillPolicy,
         })
         // After the commit, which may rename them.
-        reserved.push(
-          ...rest.flatMap((p) => (p ? { id: p.entry.id, spatialUnit } : [])),
-        )
+        reserved.push(...rest.flatMap((p) => (p ? { id: p.entry.id } : [])))
         this.model.reservedVolumes = reserved
       } finally {
         // Includes events the listeners emit, so the order holds.
@@ -10295,7 +10361,6 @@ export default class NiiVue extends EventTarget {
     prepared: {
       volumes: PreparedDocumentVolume[]
       rest: PreparedDocumentVolume[]
-      spatialUnit: number
       meshes: NVMeshType[]
       errors: DocumentLoadError[]
       atStart: {
@@ -10307,8 +10372,7 @@ export default class NiiVue extends EventTarget {
       fill: SettingsFillPolicy | undefined
     },
   ): { installed: (NVImage | null)[]; slideGen: number } {
-    const { volumes, rest, spatialUnit, meshes, errors, atStart, fill } =
-      prepared
+    const { volumes, rest, meshes, errors, atStart, fill } = prepared
     // It would write its own camera over the document's.
     this._animation?.stop('superseded')
     this.closeDrawing()
@@ -10420,8 +10484,6 @@ export default class NiiVue extends EventTarget {
     // Reconstruction goes through the model (_finishDocument updates the
     // GPU), so emit the events the controller's addVolume/addMesh/
     // addSignal would have: each after its item is in the collection.
-    // Late volumes take the document's unit: its annotations and pan are in it.
-    unifySpatialUnits(lateVolumes, spatialUnit)
     const installed = volumes.map((p) =>
       this._installDocumentVolume(p, restore),
     )

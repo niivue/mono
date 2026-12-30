@@ -37,7 +37,12 @@ import { NiiDataType } from '@/NVConstants'
 import type { NVImage, TypedVoxelArray } from '@/NVTypes'
 import { translatedAffine } from './ChunkExplode'
 import type { Vec3f, Vec3i } from './chunking'
-import { affineColumnSpacing, createNiftiArray } from './utils'
+import {
+  affineColumnSpacing,
+  createNiftiArray,
+  spatialUnit,
+  withSpatialUnits,
+} from './utils'
 
 /** A sub-box of a parent volume, as a loadable NIfTI plus its placement. */
 export interface ExtractedSubVolume {
@@ -220,6 +225,7 @@ export function extractSubVolume(
 
   const affine = subVolumeAffine(matRAS, origin)
   const spacingMM = affineSpacing(affine)
+  const { mm } = spatialUnit(vol.spatialUnit ?? 0) // saved in its own unit
   return {
     voxelOrigin: origin,
     voxelDims: dims,
@@ -232,11 +238,11 @@ export function extractSubVolume(
     calMax: vol.calMax,
     nifti: createNiftiArray(
       [dx, dy, dz],
-      [spacingMM[0], spacingMM[1], spacingMM[2]],
-      affine,
+      [spacingMM[0] / mm, spacingMM[1] / mm, spacingMM[2] / mm],
+      Array.from(affine, (v, i) => (i < 12 ? v / mm : v)),
       NiiDataType.DT_FLOAT32,
       img,
-      vol.hdr.xyzt_units,
+      withSpatialUnits(vol.hdr.xyzt_units, vol.spatialUnit ?? 0),
     ),
   }
 }

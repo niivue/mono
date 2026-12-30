@@ -454,7 +454,7 @@ describe('volume reader headers', () => {
     expect(new Uint8Array(img as ArrayBuffer)).toEqual(voxels)
   })
 
-  test('nrrd in microns is converted to mm and says so', async () => {
+  test('nrrd in microns says so', async () => {
     const fields = [
       'space: right-anterior-superior',
       'space directions: (1000,0,0) (0,1000,0) (0,0,1000)',
@@ -465,7 +465,7 @@ describe('volume reader headers', () => {
       'a.nhdr',
       enc.encode('x'.repeat(24)).buffer as ArrayBuffer,
     )
-    expect([hdr.pixDims[1], hdr.xyzt_units]).toEqual([1, 10])
+    expect([hdr.pixDims[1], hdr.xyzt_units]).toEqual([1000, 11])
   })
 
   test('nrrd attached header with CRLF line endings', async () => {

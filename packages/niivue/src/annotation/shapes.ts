@@ -47,7 +47,6 @@ function generateEllipse(
   const cy = (start.y + end.y) / 2
   const rx = Math.abs(end.x - start.x) / 2
   const ry = Math.abs(end.y - start.y) / 2
-  if (rx < 0.25 && ry < 0.25) return []
   return ellipseRing(cx, cy, rx, ry)
 }
 
@@ -55,9 +54,6 @@ function generateRectangle(
   start: AnnotationPoint,
   end: AnnotationPoint,
 ): PolygonWithHoles[] {
-  const dx = Math.abs(end.x - start.x)
-  const dy = Math.abs(end.y - start.y)
-  if (dx < 0.25 && dy < 0.25) return []
   const minX = Math.min(start.x, end.x)
   const minY = Math.min(start.y, end.y)
   const maxX = Math.max(start.x, end.x)
@@ -77,23 +73,13 @@ function perp(dx: number, dy: number, len: number): [number, number] {
   return [(-dy / d) * len, (dx / d) * len]
 }
 
-/**
- * A line as a thin rectangle `width` wide. Shorter than `minLength` (a click
- * with the line tool, by default) it is nothing; a measured line passes 0, as
- * any nonzero distance it measures is kept.
- */
+/** A line as a thin rectangle `width` wide. */
 function generateLine(
   start: AnnotationPoint,
   end: AnnotationPoint,
   width: number,
-  minLength = 0.25,
 ): PolygonWithHoles[] {
-  const dx = end.x - start.x
-  const dy = end.y - start.y
-  const len = Math.sqrt(dx * dx + dy * dy)
-  if (len === 0 || len < minLength) return []
-  const hw = width / 2
-  const [px, py] = perp(dx, dy, hw)
+  const [px, py] = perp(end.x - start.x, end.y - start.y, width / 2)
   const outer: AnnotationPoint[] = [
     { x: start.x + px, y: start.y + py },
     { x: end.x + px, y: end.y + py },
@@ -111,7 +97,6 @@ function generateArrow(
   const dx = end.x - start.x
   const dy = end.y - start.y
   const len = Math.sqrt(dx * dx + dy * dy)
-  if (len < 0.5) return []
   // Normalize direction
   const ux = dx / len
   const uy = dy / len
@@ -192,7 +177,6 @@ function generateCircle(
   const cx = (start.x + constrained.x) / 2
   const cy = (start.y + constrained.y) / 2
   const r = Math.abs(constrained.x - start.x) / 2
-  if (r < 0.25) return []
   return ellipseRing(cx, cy, r, r)
 }
 
@@ -287,12 +271,19 @@ export function generatePolygonFromPoints(
   return [{ outer: points.map((p) => ({ x: p.x, y: p.y })), holes: [] }]
 }
 
+/** The polygons of a shape; none when it is no larger than `minSize` mm. */
 export function generateShape(
   tool: AnnotationTool,
   start: AnnotationPoint,
   end: AnnotationPoint,
   strokeWidth: number,
+  minSize = 0,
 ): PolygonWithHoles[] {
+  if (tool !== 'text' && tool !== 'measurePoint') {
+    // Any nonzero length a measurement measures is kept, drawn or edited.
+    const least = tool === 'measureLine' ? 0 : minSize
+    if (Math.hypot(end.x - start.x, end.y - start.y) <= least) return []
+  }
   switch (tool) {
     case 'ellipse':
     case 'measureEllipse':
@@ -301,10 +292,8 @@ export function generateShape(
     case 'measureRect':
       return generateRectangle(start, end)
     case 'line':
-      return generateLine(start, end, strokeWidth)
     case 'measureLine':
-      // Any nonzero length a measurement measures is kept, drawn or edited.
-      return generateLine(start, end, strokeWidth, 0)
+      return generateLine(start, end, strokeWidth)
     case 'arrow':
       return generateArrow(start, end, strokeWidth)
     case 'circle':
@@ -342,6 +331,7 @@ export function bidirectionalShortAxis(
 export function shapeOutline(
   shape: { type: AnnotationTool } & ShapeBoundsUpdate,
   strokeWidth: number,
+  minSize = 0,
 ): PolygonWithHoles[] {
   return shape.nodes
     ? generateBezierFromNodes(shape.nodes)
@@ -350,6 +340,7 @@ export function shapeOutline(
         shape.start,
         shape.end,
         shape.width ?? strokeWidth,
+        minSize,
       )
 }
 

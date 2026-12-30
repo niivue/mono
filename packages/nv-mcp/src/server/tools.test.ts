@@ -707,7 +707,7 @@ describe('core tools over the bridge', () => {
     echoTab(bridge, 't1', 'one', state({ sounding: false }))
     const after = await client.callTool({ name: 'list_regions', arguments: {} })
     expect(text(after)).toMatch(
-      /^Note: the tab "one" reloaded at 2026-09-24T01:02:03.000Z, since the last call, so its scene started over\. Changed: crosshair was \[-38, -22, 5\] mm, now \[0, 0, 0\] mm; plane was left, now off; sounding was true, now false\.\n/,
+      /^Note: the tab "one" reloaded at 2026-09-24T01:02:03.000Z, since the last call, so its scene started over\. Changed: crosshair was \[-38.4, -21.6, 5.2\] mm, now \[0, 0, 0\] mm; plane was left, now off; sounding was true, now false\.\n/,
     )
     expect(json(after)).toMatchObject({
       reloaded: { before, reloadedAt: Date.UTC(2026, 8, 24, 1, 2, 3) },

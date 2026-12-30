@@ -163,6 +163,7 @@ export type {
   LodCompensationReport,
   LUT,
   MeshAnimationTarget,
+  LengthUnit,
   MeshFromUrlOptions,
   MeshKind,
   MeshLayerFromUrlOptions,

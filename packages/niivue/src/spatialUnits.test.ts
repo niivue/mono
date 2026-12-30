@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test'
 import { decode, encode } from 'cbor-x'
+import { createAnnotation } from '@/annotation'
 import NiiVue, { writeVolume } from '@/index'
+import type { NVDocumentData } from '@/NVDocument'
 import { documentFile, serveDevImages } from '@/testing/headless'
 import type { ChunkedVolumeSource } from '@/volume/ChunkedVolumeSource'
-import { createNiftiArray, volumeTR } from '@/volume/utils'
+import { createNiftiArray, exportHeader, volumeTR } from '@/volume/utils'
 
 const MM = 2
 const UM = 3
@@ -26,130 +28,231 @@ const file = (code: number, frames = 1) => ({
 })
 const viewer = () => new NiiVue({ backend: 'webgl2' })
 
-/** Unit code, extents, voxel size and origin of each volume. */
+/** Export unit, extents, voxel size, origin and qform offset of each volume. */
 const placed = (nv: NiiVue) =>
   nv.volumes.map((v) => ({
-    unit: v.hdr.xyzt_units,
-    box: [...v.extentsMin, ...v.extentsMax],
-    pixDims: v.pixDimsRAS?.slice(1),
-    origin: v.hdr.affine.slice(0, 3).map((row) => row[3]),
-    qoffsetX: v.hdr.qoffset_x,
+    saves: v.spatialUnit,
+    header: v.hdr.xyzt_units & 7,
+    box: [...v.extentsMin, ...v.extentsMax].map((x) => +x.toFixed(4)),
+    pixDims: v.pixDimsRAS?.slice(1).map((x) => +x.toFixed(6)),
+    origin: v.hdr.affine.slice(0, 3).map((row) => +row[3].toFixed(4)),
+    qoffsetX: +v.hdr.qoffset_x.toFixed(4),
   }))
-const at = (code: number) => {
-  const u = code === UM ? 1000 : 1
+/** block() in the scene: in mm, whatever unit its file states. */
+const at = (code?: number) => ({
+  saves: code,
+  header: code ? MM : 0,
+  box: [9.5, 19.5, 29.5, 13.5, 23.5, 33.5],
+  pixDims: [1, 1, 1],
+  origin: [10, 20, 30],
+  qoffsetX: 10,
+})
+/** Origin x, spacing, qoffset_x, unit byte and time step of NIfTI bytes. */
+const stated = (bytes: unknown) => {
+  const { buffer, byteOffset, byteLength } = bytes as Uint8Array
+  const view = new DataView(buffer, byteOffset, byteLength)
+  const f = (o: number) => +view.getFloat32(o, true).toFixed(3)
   return {
-    unit: code | 16,
-    box: [9.5, 19.5, 29.5, 13.5, 23.5, 33.5].map((v) => v * u),
-    pixDims: [u, u, u],
-    origin: [10 * u, 20 * u, 30 * u],
-    qoffsetX: 10 * u,
+    x: f(292),
+    dx: f(80),
+    dt: f(92),
+    qx: f(268),
+    units: view.getUint8(123),
   }
 }
 
-test('a volume takes the unit of the scene it joins, in either order', async () => {
-  for (const [base, other] of [
+test('a scene is in mm in either load order; each volume saves its own unit', async () => {
+  for (const codes of [
     [MM, UM],
     [UM, MM],
   ]) {
-    const together = viewer()
-    await together.loadVolumes([file(base), file(other)])
-    expect(placed(together)).toEqual([at(base), at(base)])
-
     const source = viewer()
-    await source.loadVolumes([file(other)])
+    await source.loadVolumes([file(codes[1])])
     const nv = viewer()
-    await nv.loadVolumes([file(base)])
+    await nv.loadVolumes([file(codes[0])])
     await nv.addVolume(source.volumes[0])
-    expect(placed(nv)).toEqual([at(base), at(base)])
-    expect(placed(source)).toEqual([at(other)]) // shares the header it loaded
+    expect(placed(nv)).toEqual(codes.map(at))
 
-    // Reset returns to the converted pose, and the saved file states its unit.
-    await nv.applyVolumeTransform(1, {
-      translation: [5, 0, 0],
+    // The bytes themselves: reopening would hide a reader and writer that
+    // make opposite mistakes.
+    const um = codes.indexOf(UM)
+    await nv.applyVolumeTransform(um, {
+      translation: [1, 0, 0],
       rotation: [0, 0, 0],
-      scale: [2, 1, 1],
+      scale: [1, 1, 1],
     })
-    await nv.resetVolumeAffine(1)
-    expect(placed(nv)[1]).toEqual(at(base))
-    const saved = await nv.saveVolume({ volumeByIndex: 1 })
-    const reopened = viewer()
-    await reopened.loadVolumes([
-      { url: new File([saved as Uint8Array<ArrayBuffer>], 'saved.nii') },
-    ])
-    expect(placed(reopened)).toEqual([at(base)])
-  }
-})
+    const dt = stated(block(UM)).dt
+    expect(stated(await nv.saveVolume({ volumeByIndex: um }))).toEqual({
+      x: 11000,
+      dx: 1000,
+      dt,
+      qx: 11000,
+      units: UM | 16,
+    })
+    expect(stated(await nv.saveVolume({ volumeByIndex: 1 - um }))).toEqual({
+      x: 10,
+      dx: 1,
+      dt,
+      qx: 10,
+      units: MM | 16,
+    })
+    expect(nv.volumes[um].hdr.affine[0][3]).toBeCloseTo(11, 4)
+    await nv.resetVolumeAffine(um)
+    expect(placed(nv)[um]).toEqual(at(UM))
+    expect(placed(source)).toEqual([at(codes[1])]) // shares the header it loaded
 
-test('a volume without a unit is labelled with the unit of its scene', async () => {
-  const blank = block(UM)
-  blank[123] = 16 // ms, no spatial unit
-  const server = serveDevImages({ '/blank.nii': blank })
-  try {
-    const url = server.url('/blank.nii')
-    const source = viewer()
-    await source.loadVolumes([{ url }])
-    const nv = viewer()
-    await nv.loadVolumes([source.volumes[0]])
-    nv.createEmptyDrawing()
-    expect(placed(nv)).toEqual([{ ...at(UM), unit: 16 }]) // alone: as it is
-
-    await nv.addVolume(file(UM))
-    await nv.addVolume(file(MM))
-    expect(placed(nv)).toEqual([at(UM), at(UM), at(UM)])
-    expect(placed(source)[0].unit).toBe(16) // shares the header it loaded
-    const drawing = await nv.saveVolume({ isSaveDrawing: true })
-    expect((drawing as Uint8Array)[123]).toBe(UM | 16)
-
-    // The blank file alone: its link states the unit it was given.
-    await nv.removeVolume(2)
-    await nv.removeVolume(1)
-    for (const linkData of [false, true]) {
-      const back = viewer()
-      await back.loadDocument(documentFile(nv.serializeDocument({ linkData })))
-      expect(placed(back)).toEqual([at(UM)])
-    }
-  } finally {
-    server.stop()
-  }
-})
-
-test('a reopened document keeps the unit it was saved in', async () => {
-  const server = serveDevImages({ '/mm.nii': block(MM), '/um.nii': block(UM) })
-  try {
-    const nv = viewer()
-    await nv.loadVolumes([
-      { url: server.url('/mm.nii') },
-      { url: server.url('/um.nii') },
-    ])
-    // The um file alone, still in mm: its link states um.
+    // The scene stays in mm without its first volume.
     await nv.removeVolume(0)
-    for (const linkData of [false, true]) {
-      const back = viewer()
-      await back.loadDocument(documentFile(nv.serializeDocument({ linkData })))
-      expect(placed(back)).toEqual([at(MM)])
-    }
+    expect(placed(nv)).toEqual([at(codes[1])])
+  }
+})
 
-    // A volume added while the document loads takes the document's unit.
+/** `block(UM)` with its unit dropped, as nibabel writes a mask. */
+const blank = () => {
+  const bytes = block(UM)
+  bytes[123] = 16 // ms, no spatial unit
+  return bytes
+}
+
+test('a mask without a unit takes that of an image of its size, in either order', async () => {
+  const mask = () => ({ url: new File([blank()], 'mask.nii') })
+  for (const files of [
+    [file(UM), mask()],
+    [mask(), file(UM)],
+  ]) {
+    const nv = viewer()
+    await nv.loadVolumes([files[0]])
+    await nv.addVolume(files[1])
+    expect(placed(nv)).toEqual([at(UM), at(UM)])
+  }
+})
+
+test('an image of unknown unit stays uncalibrated beside others', async () => {
+  const affine = [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1]
+  const bytes = createNiftiArray(
+    [3, 3, 3],
+    [2, 2, 2],
+    affine,
+    2,
+    new Uint8Array(27),
+    0,
+  )
+  const other = { url: new File([new Uint8Array(bytes)], 'other.nii') }
+  for (const files of [
+    [file(UM), other],
+    [other, file(UM)],
+  ]) {
+    const nv = viewer()
+    await nv.loadVolumes(files)
+    const i = files.indexOf(other)
     const back = viewer()
-    const loading = back.loadDocument(
-      documentFile(nv.serializeDocument({ linkData: true })),
-    )
-    await back.addVolume(file(UM))
-    await loading
-    expect(placed(back)).toEqual([at(MM), at(MM)])
+    await back.loadDocument(documentFile(nv.serializeDocument()))
+    for (const v of [nv, back]) {
+      expect(v.volumes[i].spatialUnit).toBeUndefined()
+      const saved = stated(await v.saveVolume({ volumeByIndex: i }))
+      expect([saved.units & 7, saved.dx]).toEqual([0, 2])
+    }
+  }
+})
+
+test('a drawing is saved in the unit of the image it was drawn on', async () => {
+  const nv = viewer()
+  await nv.loadVolumes([file(UM)])
+  nv.createEmptyDrawing()
+  await nv.addVolume(file(MM))
+  const saved = stated(await nv.saveVolume({ isSaveDrawing: true }))
+  expect([saved.units & 7, saved.dx, saved.x]).toEqual([UM, 1000, 10000])
+  for (const url of [file(MM).url, file(UM).url, new File([blank()], 'm.nii')])
+    expect(await nv.loadDrawing(url)).toBe(true)
+})
+
+test('a document keeps geometry in mm and each unit, twice over', async () => {
+  const server = serveDevImages({
+    '/mm.nii': block(MM),
+    '/um.nii': block(UM),
+    '/blank.nii': blank(),
+  })
+  try {
+    for (const linkData of [false, true]) {
+      let nv = viewer()
+      await nv.loadVolumes([
+        { url: server.url('/mm.nii') },
+        { url: server.url('/um.nii') },
+      ])
+      await nv.removeVolume(0)
+      await nv.addVolume({ url: server.url('/blank.nii') })
+      for (let i = 0; i < 2; i++) {
+        const back = viewer()
+        await back.loadDocument(
+          documentFile(nv.serializeDocument({ linkData })),
+        )
+        expect(placed(back)).toEqual([at(UM), at(UM)])
+        expect(stated(await back.saveVolume()).x).toBe(10000)
+        nv = back
+      }
+    }
   } finally {
     server.stop()
   }
 })
 
-test('deferred frames and drawings follow a converted volume', async () => {
+test('a document from before v12 is converted from the unit of its scene', async () => {
   const nv = viewer()
   await nv.loadVolumes([file(MM)])
-  await nv.addVolume({ ...file(UM, 3), limitFrames4D: 1 })
-  await nv.loadDeferred4DVolumes(nv.volumes[1].id)
-  expect(nv.volumes[1].nFrame4D).toBe(3)
-  expect(placed(nv)[1]).toEqual(at(MM))
-  expect(await nv.loadDrawing(file(UM).url)).toBe(true)
+  const doc = decode(nv.serializeDocument()) as NVDocumentData
+  doc.version = 11
+  // Its um background was removed: the header left is mm data stated in um.
+  const [vol] = doc.volumes ?? []
+  if (!vol.data) throw new Error('not embedded')
+  delete vol.spatialUnit
+  const { affine, pixDims, qoffset_x, xyzt_units } = exportHeader({
+    ...nv.volumes[0],
+    spatialUnit: UM,
+  })
+  Object.assign(vol.data.hdr, { affine, pixDims, qoffset_x, xyzt_units })
+  doc.scene = { ...doc.scene, pan2Dxyzmm: [500, 0, 0, 2] }
+  const ring = [0, 1000, 2000].map((x) => ({ x, y: x === 1000 ? 1000 : 0 }))
+  doc.annotations = [
+    {
+      ...createAnnotation(1, 'g', 0, 31000, [{ outer: ring, holes: [] }]),
+      stats: { area: 1e6, min: 0, mean: 0, max: 0, stdDev: 0, length: 2000 },
+    },
+  ]
+  const back = viewer()
+  await back.loadDocument(documentFile(encode(doc)))
+  expect(placed(back)).toEqual([at(UM)])
+  expect([...back.model.scene.pan2Dxyzmm]).toEqual([0.5, 0, 0, 2])
+  const [a] = back.annotations
+  expect(a.slicePosition).toBeCloseTo(31, 6)
+  expect(a.polygons[0].outer[2].x).toBeCloseTo(2, 6)
+  expect(a.stats?.area).toBeCloseTo(1, 6)
+  expect(a.stats?.length).toBeCloseTo(2, 6)
+  // Left out of the document as defaults, which were um there.
+  expect(back.annotationBrushRadius).toBeCloseTo(0.002, 9)
+  expect(back.volumeCinematic.aoRadiusMM).toBeCloseTo(0.012, 9)
+})
+
+test('a mesh in um is placed in mm, and its document keeps the unit', async () => {
+  const obj =
+    'v 10000 20000 30000\nv 11000 20000 30000\nv 10000 21000 30000\nf 1 2 3\n'
+  const nv = viewer()
+  await nv.loadVolumes([file(UM)])
+  await nv.loadMeshes([{ url: new File([obj], 'm.obj'), spatialUnit: 'um' }])
+  const back = viewer()
+  await back.loadDocument(documentFile(nv.serializeDocument()))
+  for (const [mesh] of [nv.meshes, back.meshes]) {
+    expect(mesh.spatialUnit).toBe('um')
+    expect(mesh.extentsMax[0]).toBeCloseTo(11, 4)
+    expect(mesh.positions[1]).toBeCloseTo(20, 4)
+  }
+})
+
+test('deferred frames follow a converted volume', async () => {
+  const nv = viewer()
+  await nv.loadVolumes([{ ...file(UM, 3), limitFrames4D: 1 }])
+  await nv.loadDeferred4DVolumes(nv.volumes[0].id)
+  expect(nv.volumes[0].nFrame4D).toBe(3)
+  expect(placed(nv)).toEqual([at(UM)])
 })
 
 const stream = (code: number): ChunkedVolumeSource => {
@@ -162,7 +265,7 @@ const stream = (code: number): ChunkedVolumeSource => {
   }
 }
 
-test('the handle of a streamed volume converted on add is converted too', async () => {
+test('a streamed volume and its handle are in mm', async () => {
   const nv = viewer()
   await nv.loadVolumes([file(MM)])
   const handle = await nv.loadChunkedVolume(stream(UM), { coarseFloor: false })
@@ -174,30 +277,11 @@ test('the handle of a streamed volume converted on add is converted too', async 
   expect(originalAffine?.[0][0]).toBe(1)
 })
 
-test('a volume added while a streamed background is pending takes its unit', async () => {
-  const descriptor = { kind: 'k', url: 'https://x/a' }
-  const saved = viewer()
-  await saved.loadChunkedVolume(stream(MM), { coarseFloor: false, descriptor })
-  const bytes = saved.serializeDocument()
-  const other = viewer()
-  await other.loadVolumes([file(UM)])
-  const nv = viewer()
-  let added: Promise<unknown> | undefined
-  // Fires just after the document replaces the scene.
-  nv.addEventListener('annotationChanged', () => {
-    added ??= nv.addVolume(other.volumes[0]) // ready before the stream
-  })
-  await nv.loadDocument(documentFile(bytes), {
-    resolveSource: async () => stream(MM),
-  })
-  await added
-  expect(nv.volumes.map((v) => v.hdr.affine[0][0])).toEqual([1, 1])
-})
-
 test('an IWI file, which states no unit, is saved and read in mm and seconds', async () => {
   const nv = viewer()
   await nv.loadVolumes([file(UM, 2)])
-  const { hdr, img } = nv.volumes[0]
+  const { img } = nv.volumes[0]
+  const hdr = exportHeader(nv.volumes[0]) // in um, as a caller's raw header is
   hdr.pixDims[4] = 2000 // block() states ms
   const { buffer } = img as Uint8Array<ArrayBuffer>
   const saved = await writeVolume('x.iwi.cbor', hdr, buffer.slice(-128))
@@ -209,12 +293,10 @@ test('an IWI file, which states no unit, is saved and read in mm and seconds', a
   expect(iwi.origin).toEqual([-10, -20, 30, 0])
   expect(Buffer.from(saved).toString('latin1')).toContain('spacing\x84\xfb')
   const url = new File([saved], 'x.iwi.cbor')
-  for (const scene of [MM, UM]) {
-    const back = viewer()
-    await back.loadVolumes([file(scene), { url }])
-    expect(placed(back)[1].box).toEqual(at(scene).box)
-    expect(volumeTR(back.volumes[1])).toBe(2)
-  }
+  const back = viewer()
+  await back.loadVolumes([{ url }])
+  expect(placed(back)[0].box).toEqual(at().box)
+  expect(volumeTR(back.volumes[0])).toBe(2)
 })
 
 test('a 2D uint16 slice saved as IWI keeps its place and scaled values', async () => {

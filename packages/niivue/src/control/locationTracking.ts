@@ -12,10 +12,10 @@ import type {
 } from '@/NVTypes'
 import { drawingLut } from '@/view/NVDrawingTexture'
 import {
+  displayUnit,
   getVoxelRGBA,
   getVoxelValue,
   shownFrame,
-  spatialUnit,
 } from '@/volume/utils'
 
 export interface LocationContext {
@@ -60,20 +60,22 @@ export function buildLocationMessage(
   function dynamicDecimals(flt: number): number {
     return Math.max(0.0, -Math.ceil(Math.log10(Math.abs(flt))))
   }
-  const deci = dynamicDecimals(fov * 0.001)
+  // `mm` is in mm; the text shows the background's own unit (e.g. OME-Zarr's um).
+  const unit = displayUnit(ctx.volumes)
+  const deci = dynamicDecimals((fov * 0.001) / unit.mm)
   const mm = ctx.model.scene2mm(ctx.model.scene.crosshairPos)
   function flt2str(flt: number, decimals = 0): string {
     return parseFloat(Number(flt).toFixed(decimals)).toString()
   }
-  let str = `${flt2str(mm[0], deci)}\u00D7${flt2str(mm[1], deci)}\u00D7${flt2str(mm[2], deci)}`
+  let str = [mm[0], mm[1], mm[2]]
+    .map((v) => flt2str(v / unit.mm, deci))
+    .join('\u00D7')
   // A lazy (frame source) volume holds one frame of `count`.
   const back = ctx.volumes[0]
   if (back && (back.frameSource?.count ?? back.nFrame4D ?? 1) > 1) {
     str += `\u00D7${flt2str(shownFrame(back))}`
   }
-  // Scene units follow the base volume; name any but mm (e.g. OME-Zarr's um).
-  const unit = spatialUnit(back?.hdr.xyzt_units ?? 0).label
-  if (unit !== 'mm') str += ` ${unit}`
+  if (unit.label !== 'mm') str += ` ${unit.label}`
   // Voxel-based layer intensity + location values in a single pass
   const values: NiiVueLocationValue[] = []
   if (ctx.volumes.length > 0) {
@@ -169,7 +171,7 @@ export function buildLocationMessage(
   const vox = ctx.model.scene2vox(frac)
   const msg: NiiVueLocation = {
     mm: [mm[0], mm[1], mm[2]],
-    unit,
+    unit: 'mm',
     axCorSag,
     vox: [vox[0], vox[1], vox[2]],
     frac: [frac[0], frac[1], frac[2]],

@@ -19,8 +19,8 @@ const SLICE_ARG = z
   .describe('The slice orientation. The one shown otherwise.')
 
 const BOX_ARG = z.strictObject({
-  min: triple('The corner with the lowest x, y and z, in world units.'),
-  max: triple('The opposite corner, in world units.'),
+  min: triple('The corner with the lowest x, y and z, in mm.'),
+  max: triple('The opposite corner, in mm.'),
   color: rgba('The edge colour. A yellow otherwise.').optional(),
   thickness: z
     .number()
@@ -31,7 +31,7 @@ const BOX_ARG = z.strictObject({
 
 const OUTLINE_ARG = z.strictObject({
   corners: z
-    .array(triple('A corner, in world units.'))
+    .array(triple('A corner, in mm.'))
     .min(3)
     .describe('Three or more corners in order around the flat convex polygon.'),
   color: rgba('The edge colour. The crosshair colour otherwise.').optional(),
@@ -75,9 +75,9 @@ export const MARK_SCHEMAS = {
           '(start_mm is the centre, end_mm a point on the edge).',
       ),
     start_mm: triple(
-      'For fill: the first point; for bucket, the seed. In world units.',
+      'For fill: the first point; for bucket, the seed. In mm.',
     ).optional(),
-    end_mm: triple('For fill: the second point, in world units.').optional(),
+    end_mm: triple('For fill: the second point, in mm.').optional(),
     url: z
       .string()
       .min(1)
@@ -171,7 +171,7 @@ export const MARK_SCHEMAS = {
       .optional()
       .describe(
         'For add: a NiiVue VectorAnnotation as JSON, with id, sliceType (0 axial, 1 coronal, ' +
-          '2 sagittal), slicePosition (where the slice is in world units along its own axis: the ' +
+          '2 sagittal), slicePosition (where the slice is in mm along its own axis: the ' +
           "crosshair's z for an axial slice, as where_am_i reports it) and polygons; and, if " +
           'wanted, label (a number), group, text and style ({fillColor, strokeColor} as ' +
           '[r, g, b, a] 0 to 1, strokeWidth in pixels; red otherwise) and anchorMM (a world point on the ' +
@@ -179,10 +179,10 @@ export const MARK_SCHEMAS = {
           'moves its anchor along the axis: by the change, or onto the slice the viewer shows when the new ' +
           "slicePosition is the crosshair's (where_am_i's); another sliceType re-derives it. Add keeps a " +
           'given anchorMM as is, so drop it from a listed shape copied with a new slicePosition). Each polygon is a list ' +
-          'of at least three [x, y] points in world units on the slice plane (axial x and y, coronal x ' +
+          'of at least three [x, y] points in mm on the slice plane (axial x and y, coronal x ' +
           'and z, sagittal y and z), or {outer, holes} with such lists. A text note needs no ' +
-          "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in world units on the slice plane. " +
-          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in world units (style.strokeWidth otherwise). Add keeps the polygons given for such a shape, holes included, and outlines it when none are. A replace given new polygons keeps them; given the stored ones or none, it keeps the stored polygons if the shape is unchanged and outlines it afresh if the shape changed. A bezier (shape.nodes: anchors with in and out handles, as list_annotations gives them) is not outlined here: give its polygons, start and end (its bounding box) with the nodes to keep its handles editable.',
+          "polygons: give text and shape {type: 'text', start, end}, end its left middle {x, y} in mm on the slice plane. " +
+          'Nor does a shape NiiVue outlines itself, editable by its handles as a drawn one: shape {type, start, end} with type rectangle, ellipse or circle (start and end opposite corners of its bounding box, square for a circle), line or arrow (tail, tip); optional width is the line width in mm (style.strokeWidth otherwise). Add keeps the polygons given for such a shape, holes included, and outlines it when none are. A replace given new polygons keeps them; given the stored ones or none, it keeps the stored polygons if the shape is unchanged and outlines it afresh if the shape changed. A bezier (shape.nodes: anchors with in and out handles, as list_annotations gives them) is not outlined here: give its polygons, start and end (its bounding box) with the nodes to keep its handles editable.',
       ),
     json: z
       .string()
@@ -250,10 +250,10 @@ export const MARK_SCHEMAS = {
         'add a distance between two points, remove some by id, or clear all, the angles or the distances.',
       ),
     start_mm: triple(
-      'For add: where the measurement starts, in world units.',
+      'For add: where the measurement starts, in mm.',
     ).optional(),
     end_mm: triple(
-      'For add: where it ends, in world units; in the same axial, coronal or sagittal slice as start_mm.',
+      'For add: where it ends, in mm; in the same axial, coronal or sagittal slice as start_mm.',
     ).optional(),
     slice: SLICE_ARG,
     ids: z
@@ -359,7 +359,7 @@ export function registerMarkTools(
   registerSimple(server, context, 'edit_measurements', {
     title: 'Edit the measurements',
     description:
-      'Adds a distance measurement (a measureLine annotation) between two points in world units, removes some by id, or ' +
+      'Adds a distance measurement (a measureLine annotation) between two points in mm, removes some by id, or ' +
       'clears them: all, the angles, or the distances. Each is one undo step. Reports the measurements afterwards.',
     inputSchema: MARK_SCHEMAS.edit_measurements,
   })
@@ -368,7 +368,7 @@ export function registerMarkTools(
     title: 'Outline boxes on the render',
     description:
       'Outlines boxes on the 3D render (not the slices), each from its two corners in ' +
-      'world units: one focus box, a set of boxes, or both. They are not saved with the ' +
+      'mm: one focus box, a set of boxes, or both. They are not saved with the ' +
       'document. The focus box is shared with the page (a subvolume selector ' +
       'replaces it when its selection changes). Reports the focus box and how many boxes the set has.',
     inputSchema: MARK_SCHEMAS.set_boxes,
@@ -378,7 +378,7 @@ export function registerMarkTools(
     title: 'Outline flat polygons in the scene',
     description:
       'Outlines flat convex polygons (often rectangles) given by three or more corners in ' +
-      'world units: on a 2D slice a polygon lies in as the whole polygon, on one that cuts it as the crossing segment, on one ' +
+      'mm: on a 2D slice a polygon lies in as the whole polygon, on one that cuts it as the crossing segment, on one ' +
       'it misses not at all; on the 3D render as a thin frame. They are not saved with the ' +
       'document. Reports how many are shown.',
     inputSchema: MARK_SCHEMAS.set_plane_outlines,

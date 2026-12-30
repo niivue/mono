@@ -526,11 +526,11 @@ describe('edit_annotations', () => {
       add('f', { shape: { ...shape, end: { x: 0.2, y: 0 } } }),
     ).toThrow('The ellipse from start to end is too small to draw.')
     expect(() => add('g', { shape: { ...shape, width: 'wide' } })).toThrow(
-      'shape.width must be a positive number of world units.',
+      'shape.width must be a positive number of mm.',
     )
     expect(() =>
       add('g', { shape: { ...shape, width: Number.POSITIVE_INFINITY } }),
-    ).toThrow('shape.width must be a positive number of world units.')
+    ).toThrow('shape.width must be a positive number of mm.')
     expect(() => add('g', { slicePosition: Number.POSITIVE_INFINITY })).toThrow(
       'annotation needs at least id, sliceType, slicePosition',
     )
@@ -710,14 +710,14 @@ describe('edit_annotations', () => {
 describe('list_measurements and edit_measurements', () => {
   /** markView plus a measured angle among the plain annotations. */
   const measureView = () => {
-    const view = markView()
+    const view = markView({ placeAnnotation: (a) => a })
     ;(view.annotations as Annotation[]).push(
       note('ang', { shape: { type: 'measureAngle' }, stats: { angle: 30 } }),
     )
     return view
   }
 
-  it('builds measure lines exactly as core does on every plane', () => {
+  it('describes measure lines as core does on every plane', () => {
     const lines: [number[], number[], number][] = [
       [[1, 2, 3], [4, 6, 3], 0], // axial: constant z
       [[1, 2, 3], [4, 2, 7], 1], // coronal: constant y
@@ -737,7 +737,14 @@ describe('list_measurements and edit_measurements', () => {
         sliceType,
         made.style as never,
       )
-      expect({ ...made, id: '' }).toEqual({ ...core, id: '' } as never)
+      // NiiVue's placeAnnotation outlines it.
+      const { width: _, ...shape } = core?.shape as { width?: number }
+      expect({ ...made, id: '' }).toEqual({
+        ...core,
+        id: '',
+        polygons: [],
+        shape,
+      } as never)
     }
   })
 
@@ -762,19 +769,6 @@ describe('list_measurements and edit_measurements', () => {
       }),
       true,
     )
-    // Exactly as core's builder makes one (nv-mcp's browser side imports no
-    // NiiVue, so it keeps its own copy; this keeps the two in step).
-    const made = (view.addAnnotation as ReturnType<typeof mock>).mock
-      .calls[0]?.[0] as Annotation
-    const core = measureAnnotation(
-      [
-        [1, 2, 3],
-        [1, 5, 7],
-      ],
-      2,
-      made.style as never,
-    )
-    expect({ ...made, id: '' }).toEqual({ ...core, id: '' } as never)
     expect(added.measurements).toEqual([
       {
         id: 'ang',

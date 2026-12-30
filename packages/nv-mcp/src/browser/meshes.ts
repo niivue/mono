@@ -8,6 +8,7 @@
 
 import { checkFits, fetchValues, isTyped, oneSource } from './liveData'
 import {
+  choice,
   clamp,
   clearable,
   color,
@@ -35,6 +36,7 @@ import type {
   ShownMesh,
   ShownMeshLayer,
 } from './view'
+import { LENGTH_UNITS } from './view'
 
 /**
  * A layer's url: one address, or a list of FreeSurfer label addresses that
@@ -297,6 +299,7 @@ export function meshHandlers(host: NiiVueHost): Handlers {
         ...meshFields(params),
       }
       put(mesh, 'anatomicalStructurePrimary', text(params, 'structure'))
+      put(mesh, 'spatialUnit', choice(params, 'unit', LENGTH_UNITS))
       const layers = params?.layers
       if (layers !== undefined && layers !== null) {
         if (!Array.isArray(layers)) throw new Error('layers must be a list.')

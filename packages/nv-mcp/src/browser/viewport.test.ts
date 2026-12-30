@@ -123,13 +123,6 @@ describe('map_point', () => {
     })
   })
 
-  it('names the unit of a micrometre volume', () => {
-    const view = mapping()
-    view.volumes = [{ name: 'heart.nii', hdr: { xyzt_units: 11 } }]
-    const { map_point } = viewportHandlers(hostOf(view))
-    expect(map_point({ vox: [50, 50, 50] })).toMatchObject({ unit: 'um' })
-  })
-
   it('refuses no point and a page that cannot map', () => {
     const { map_point } = viewportHandlers(hostOf(mapping()))
     expect(() => map_point({})).toThrow(

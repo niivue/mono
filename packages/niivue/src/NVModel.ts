@@ -45,9 +45,10 @@ import {
   resolvePairedImage,
 } from '@/volume/pairedImage'
 import {
+  adoptSpatialUnits,
   extractVoxelFid,
   getVoxelValue,
-  unifySpatialUnits,
+  normalizeSpatialUnit,
   volumeTR,
 } from '@/volume/utils'
 import { assignUniqueVolumeIds } from '@/volume/volumeIds'
@@ -109,8 +110,6 @@ export default class NVModel {
    * stream is known by its `chunkSource`, and takes its own. */
   reservedVolumes: (Pick<NVImage, 'chunkSource'> & {
     id?: string
-    /** The spatial unit its document was saved in. */
-    spatialUnit?: number
   })[] = []
   signals: NVSignal[]
   /** x-axis value of the signal graph cursor (null = no selection) */
@@ -1432,6 +1431,7 @@ export default class NVModel {
           ? { ...ownFrameSource(volume.frameSource), img: volume.img?.slice() }
           : {}),
       }
+      normalizeSpatialUnit(image)
       NVCmaps.resolveDefaultWindow(image)
       NVModel.settleTableHint(image)
       // Prepared before: a palette picked then is still not the caller's.
@@ -1532,9 +1532,8 @@ export default class NVModel {
    * `name` is left as given. Resolved after the async prepare, so concurrent
    * adds cannot both claim a free id.
    *
-   * A volume in another spatial unit than the scene's (`xyzt_units`, e.g. a um
-   * overlay on a mm base) is converted to it, header included; one that states
-   * no unit is labelled with it.
+   * One that states no unit takes the one implied by a volume with the same
+   * voxel dims.
    */
   async addVolume(volume: ImageFromUrlOptions | NVImage): Promise<NVImage> {
     return this.addPreparedVolume(await NVModel.prepareVolume(volume))
@@ -1549,9 +1548,8 @@ export default class NVModel {
     assignUniqueVolumeIds([prepared], [...this.volumes, ...reserved])
     this.volumes.push(prepared)
     const { drawingVolume } = this
-    unifySpatialUnits(
+    adoptSpatialUnits(
       drawingVolume ? [...this.volumes, drawingVolume] : this.volumes,
-      this.reservedVolumes[0]?.spatialUnit,
     )
     this._setupPivot3D()
     this.invalidateGraphCache()

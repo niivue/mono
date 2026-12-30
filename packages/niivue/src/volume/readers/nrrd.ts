@@ -13,6 +13,21 @@ import {
 export const extensions = ['nrrd', 'nhdr']
 export const type = 'nii'
 
+/** NIfTI code of the unit the spatial axes share, 0 for none. */
+function unitCode(value: string): number {
+  const codes = (value.match(/"[^"]*"/g) ?? [value])
+    .slice(0, 3)
+    .filter((u) => !/^"([muµμ]?s|sec)?"$/.test(u)) // blank, or the time of a 2D series
+    .map((u) => {
+      if (/micron|micromet(er|re)|"[uµμ]m"/.test(u)) return 3
+      if (u === '"mm"') return 2
+      return /^"m(et(er|re)s?)?"$/.test(u) ? 1 : 0
+    })
+  if (codes.every((c) => c === codes[0])) return codes[0] ?? 0
+  log.warn('NRRD: axes in different units; none is used')
+  return 0
+}
+
 export async function read(
   buffer: ArrayBuffer,
   _name?: string,
@@ -50,7 +65,10 @@ export async function read(
   }
 
   let isGz = false
-  let isMicron = false
+  let spaceUnit = 0 // NIfTI code of the vectors, and of the axes
+  let axisUnit = 0
+  let timeUnit = 0
+  let kinds: string[] = []
   let isDetached = false
   let byteSkip = 0
   const mat33 = mat3.fromValues(NaN, 0, 0, 0, 1, 0, 0, 0, 1)
@@ -152,6 +170,8 @@ export async function read(
         const values = value.split(/[ ,]+/)
         for (let d = 0; d < values.length; d++) {
           hdr.pixDims[d + 1] = parseFloat(values[d])
+          // Used when there are no `space directions`.
+          if (d < 3) hdr.affine[d][d] = hdr.pixDims[d + 1]
         }
         break
       }
@@ -167,7 +187,12 @@ export async function read(
         hdr.littleEndian = value.includes('little')
         break
       case 'space directions': {
-        const vs = value.split(/[ ,]+/)
+        // A trailing axis that is not spatial, such as time, is `none`.
+        const vs = value.replace(/(\s+none)+$/, '').split(/[ ,]+/)
+        // 2D vectors: complete the matrix (repairAffine fills a zero third).
+        if (vs.length === 4)
+          vs.splice(2, 2, '0', vs[2], vs[3], '0', '0', '0', '1')
+        else if (vs.length === 6) vs.push('0', '0', '0')
         if (vs.length === 9) {
           for (let d = 0; d < 9; d++) {
             mat33[d] = parseFloat(vs[d])
@@ -177,6 +202,7 @@ export async function read(
       }
       case 'space origin': {
         const ts = value.split(/[ ,]+/)
+        if (ts.length === 2) ts.push('0')
         if (ts.length === 3) {
           offset[0] = parseFloat(ts[0])
           offset[1] = parseFloat(ts[1])
@@ -185,8 +211,15 @@ export async function read(
         break
       }
       case 'space units':
-        if (/micron|micromet(er|re)|"[uµμ]m"/.test(value)) isMicron = true
-        else if (value.includes('"mm"')) hdr.xyzt_units = 10 // mm, seconds
+        spaceUnit = unitCode(value)
+        break
+      case 'units':
+        axisUnit = unitCode(value)
+        if (value.includes('"ms"')) timeUnit = 16
+        else if (/"[uµμ]s"/.test(value)) timeUnit = 24
+        break
+      case 'kinds':
+        kinds = value.split(/\s+/)
         break
       case 'space':
         if (
@@ -217,15 +250,18 @@ export async function read(
   if (byteSkip === -1 && isGz) {
     throw new Error('NRRD: byte skip -1 requires raw encoding')
   }
-  if (!Number.isNaN(mat33[0])) {
+  const hasVectors = !Number.isNaN(mat33[0])
+  const unit = hasVectors ? spaceUnit : axisUnit || spaceUnit
+  if (unit || timeUnit) hdr.xyzt_units = (timeUnit || 8) | unit // or seconds
+  if (hdr.dims[0] === 3 && kinds[2] === 'time') {
+    // A 2D series: its third axis is not slices.
+    const [, nx, ny, nt] = hdr.dims
+    hdr.dims = [4, nx, ny, 1, nt, 1, 1, 1]
+    hdr.pixDims[4] = hdr.pixDims[3]
+    hdr.pixDims[3] = hdr.affine[2][2] = 1
+  }
+  if (hasVectors) {
     hdr.sform_code = 2
-    if (isMicron) {
-      mat3.multiplyScalar(mat33, mat33, 0.001)
-      offset[0] *= 0.001
-      offset[1] *= 0.001
-      offset[2] *= 0.001
-      hdr.xyzt_units = 10 // mm, seconds
-    }
     if (rot33[0] < 0) offset[0] = -offset[0]
     if (rot33[4] < 0) offset[1] = -offset[1]
     if (rot33[8] < 0) offset[2] = -offset[2]
@@ -240,7 +276,7 @@ export async function read(
     hdr.pixDims[0] = 1
     hdr.pixDims[1] = sx
     hdr.pixDims[2] = sy
-    hdr.pixDims[3] = sz
+    hdr.pixDims[3] = sz || 1
   }
 
   const sourceBuffer = isDetached ? pairedImgData : buffer

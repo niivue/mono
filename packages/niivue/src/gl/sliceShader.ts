@@ -69,7 +69,7 @@ uniform highp sampler2D paqdLut;
 uniform int axCorSag;
 uniform int isV1SliceShader;
 uniform float overlayOutlineWidth;
-uniform float checkerSize;  // checkerboard square in scene units, 0 = off, negative = squares swapped
+uniform float checkerSize;  // checkerboard square in mm, 0 = off, negative = squares swapped
 uniform int isBackgroundMasking;
 // Chunked-volume sampling transform. Identity for non-chunked volumes
 // (chunkSubOrigin 0, chunkSubSize 1, chunkDataOrigin 0, chunkDataSize 1).

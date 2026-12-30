@@ -211,8 +211,7 @@ export type RenderRulerScale = {
  * orthographic projection, so one mm-per-pixel holds at any rotation; this is
  * how a `setSlidePlane` slide gets a scale bar). `global3d` tiles get none:
  * their camera is perspective, so no single length holds across the tile.
- * `mmPerUnit` converts scene units to mm (1e-3 for a micrometer volume, see
- * `spatialUnit`); `units` fixes the label's unit (see {@link chooseRulerSize}).
+ * `units` fixes the label's unit (see {@link chooseRulerSize}).
  * Returns lines and labels in canvas-pixel coordinates, or null if no ruler
  * should be drawn.
  */
@@ -222,7 +221,6 @@ export function buildRuler(
   buildLine: BuildLineFn,
   fontColor: number[],
   pan2Dxyzmm: ArrayLike<number>,
-  mmPerUnit = 1,
   renderScale?: RenderRulerScale,
   units: RulerUnits = 'auto',
 ): RulerResult | null {
@@ -234,19 +232,18 @@ export function buildRuler(
     ltwh = tile.leftTopWidthHeight
     // Size against what is on screen: the 2D zoom narrows the ortho window, so
     // tileWidth / fovMM would mislabel the bar by the zoom factor.
-    mmPerPx =
-      mmPerPixel2D(
-        tile.screen.mnMM,
-        tile.screen.mxMM,
-        ltwh,
-        tilePanUV(tile, pan2Dxyzmm),
-        tile.clipRot,
-      ) * mmPerUnit
+    mmPerPx = mmPerPixel2D(
+      tile.screen.mnMM,
+      tile.screen.mxMM,
+      ltwh,
+      tilePanUV(tile, pan2Dxyzmm),
+      tile.clipRot,
+    )
     // Cap by the DATA span too: a filled tile is the whole canvas, so sizing on
     // it alone grows the bar past the image whenever the volume is small. The
     // bar is horizontal, so a quarter turn caps it by the V span.
     const dataSpan = tile.screen.fovMM[(tile.clipRot ?? 0) % 180 ? 1 : 0]
-    fieldMM = Math.min(ltwh[2] * mmPerPx, Math.abs(dataSpan) * mmPerUnit)
+    fieldMM = Math.min(ltwh[2] * mmPerPx, Math.abs(dataSpan))
   } else {
     // A mosaic render tile's ortho window is its screen's u span across the
     // tile width (calculateMvpMatrix2D with an origin), whatever its rotation.
@@ -272,16 +269,14 @@ export function buildRuler(
       )
     if (mosaic?.screen && mosaic.leftTopWidthHeight) {
       ltwh = mosaic.leftTopWidthHeight
-      mmPerPx =
-        mmPerPixel2D(mosaic.screen.mnMM, mosaic.screen.mxMM, ltwh) * mmPerUnit
+      mmPerPx = mmPerPixel2D(mosaic.screen.mnMM, mosaic.screen.mxMM, ltwh)
     } else if (render?.leftTopWidthHeight && renderScale) {
       ltwh = render.leftTopWidthHeight
-      mmPerPx =
-        mmPerPixelRender(
-          ltwh,
-          renderScale.furthestFromPivot,
-          renderScale.scaleMultiplier,
-        ) * mmPerUnit
+      mmPerPx = mmPerPixelRender(
+        ltwh,
+        renderScale.furthestFromPivot,
+        renderScale.scaleMultiplier,
+      )
     } else return null
     fieldMM = ltwh[2] * mmPerPx
   }

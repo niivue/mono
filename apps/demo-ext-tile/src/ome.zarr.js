@@ -591,15 +591,14 @@ async function loadChannels(opened = null) {
     nv1.sliceType = view
     viewSelect.value = String(view)
     showDefaultPlane(level)
+    const isMicrons = vol.spatialUnit === 3
     say(
       `Showing ${volumes.map((v) => v.name).join(', ')} - ` +
         `${voxels.join(' x ')} voxels, ` +
         `${vol.pixDimsRAS
           .slice(1, 4)
-          .map((v) => v.toFixed(3))
-          .join(
-            ' x ',
-          )} ${(vol.hdr.xyzt_units & 7) === 3 ? 'um' : 'mm'}${creditFor(shownUrl)}`,
+          .map((mm) => (isMicrons ? mm * 1000 : mm).toFixed(3))
+          .join(' x ')} ${isMicrons ? 'um' : 'mm'}${creditFor(shownUrl)}`,
     )
     return true
   } catch (err) {

@@ -83,6 +83,8 @@ export function sliceOutlineRects(
   minPx: number,
 ): UIKitBox[] {
   const out: UIKitBox[] = []
+  const thinnest = Math.min(...[0, 1, 2].map((k) => box.max[k] - box.min[k]))
+  const slack = Math.min(1e-3, thinnest / 100)
   for (const t of tiles) {
     const { mvpMatrix: mvp, planeNormal: n, planePoint: pp } = t
     const ltwh = t.leftTopWidthHeight
@@ -94,10 +96,10 @@ export function sliceOutlineRects(
       const off = points.map((p) =>
         [0, 1, 2].reduce((sum, r) => sum + n[r] * (p[r] - pp[r]), 0),
       )
-      if (Math.min(...off) > 1e-3 || Math.max(...off) < -1e-3) continue
+      if (Math.min(...off) > slack || Math.max(...off) < -slack) continue
     } else {
       const k = dominantAxis(n)
-      if (pp[k] < box.min[k] - 1e-3 || pp[k] > box.max[k] + 1e-3) continue
+      if (pp[k] < box.min[k] - slack || pp[k] > box.max[k] + slack) continue
       const [u, v] = [0, 1, 2].filter((a) => a !== k)
       points = [0, 1, 2, 3].map((c) => {
         const mm: Vec3 = [0, 0, 0]

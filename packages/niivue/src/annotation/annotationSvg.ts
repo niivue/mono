@@ -42,6 +42,8 @@ export interface AnnotationsToSVGParams {
   pad?: number
   // The font text is measured with; the default UI font (Ubuntu) when omitted.
   metrics?: UIKitFontMetrics
+  // Millimetres per unit of the stroke, text and default padding (see strokeUnitMM).
+  unitMM?: number
 }
 
 const PLANE_NAMES: Record<number, string> = {
@@ -68,6 +70,7 @@ const TEXT_MM = 4
 function textLayout(
   ann: VectorAnnotation,
   metrics: UIKitFontMetrics,
+  unitMM: number,
 ): {
   lines: string[]
   widths: number[]
@@ -75,7 +78,7 @@ function textLayout(
   box: { x: number; y: number }[]
 } {
   const lines = textOf(ann).split('\n')
-  const size = TEXT_MM * textScaleOf(ann)
+  const size = TEXT_MM * unitMM * textScaleOf(ann)
   const { x, y } = ann.shape?.end ?? { x: 0, y: 0 }
   // A glyph the atlas lacks (e.g. CJK) still takes room in the SVG's own font: 1 em.
   const widths = lines.map((l) =>
@@ -114,35 +117,48 @@ interface Panel {
 function boundsOf(
   annotations: readonly VectorAnnotation[],
   metrics: UIKitFontMetrics,
+  unitMM: number,
 ): {
   minX: number
   minY: number
   maxX: number
   maxY: number
+  minSpan: number
 } | null {
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
+  let minSpan = Infinity
   for (const ann of annotations) {
     const polygons =
       ann.shape?.type === 'text'
-        ? [{ outer: textLayout(ann, metrics).box, holes: [] }]
+        ? [{ outer: textLayout(ann, metrics, unitMM).box, holes: [] }]
         : ann.polygons
     for (const poly of polygons) {
       for (const ring of [poly.outer, ...poly.holes]) {
+        let rMinX = Infinity
+        let rMinY = Infinity
+        let rMaxX = -Infinity
+        let rMaxY = -Infinity
         for (const p of ring) {
           if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue
-          if (p.x < minX) minX = p.x
-          if (p.y < minY) minY = p.y
-          if (p.x > maxX) maxX = p.x
-          if (p.y > maxY) maxY = p.y
+          if (p.x < rMinX) rMinX = p.x
+          if (p.y < rMinY) rMinY = p.y
+          if (p.x > rMaxX) rMaxX = p.x
+          if (p.y > rMaxY) rMaxY = p.y
         }
+        if (rMinX < minX) minX = rMinX
+        if (rMinY < minY) minY = rMinY
+        if (rMaxX > maxX) maxX = rMaxX
+        if (rMaxY > maxY) maxY = rMaxY
+        const span = Math.max(rMaxX - rMinX, rMaxY - rMinY)
+        if (span > 0 && span < minSpan) minSpan = span
       }
     }
   }
   if (!Number.isFinite(minX)) return null
-  return { minX, minY, maxX, maxY }
+  return { minX, minY, maxX, maxY, minSpan }
 }
 
 /**
@@ -153,7 +169,11 @@ function boundsOf(
  */
 export function annotationsToSVG(params: AnnotationsToSVGParams): string {
   const { annotations, sliceType, slicePosition, tolerance = 0.5 } = params
-  const rawPad = params.pad ?? 2
+  const unitMM =
+    params.unitMM && Number.isFinite(params.unitMM) && params.unitMM > 0
+      ? params.unitMM
+      : 1
+  const rawPad = params.pad ?? 2 * unitMM
   const pad = Number.isFinite(rawPad) ? Math.max(0, rawPad) : 0
   const metrics = params.metrics ?? ubuntu.metrics
 
@@ -190,10 +210,12 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
     else byPlane.set(ann.sliceType, [ann])
   }
   const panels: Panel[] = []
+  let minSpan = Infinity
   for (const plane of [...byPlane.keys()].sort((a, b) => a - b)) {
     const anns = byPlane.get(plane) ?? []
-    const b = boundsOf(anns, metrics)
+    const b = boundsOf(anns, metrics, unitMM)
     if (!b) continue
+    if (b.minSpan < minSpan) minSpan = b.minSpan
     panels.push({
       sliceType: plane,
       annotations: anns,
@@ -204,6 +226,16 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
     })
   }
   if (panels.length === 0) return EMPTY_SVG
+  // To 0.01 mm, finer for microscopy or a ring under 10 mm.
+  const digits = Math.min(
+    12,
+    Math.max(
+      2,
+      Math.ceil(2 - Math.log10(unitMM)),
+      Math.ceil(3 - Math.log10(minSpan)),
+    ),
+  )
+  const num = (n: number, fallback?: number) => svgNumber(n, fallback, digits)
 
   const gap = pad * 2
   const totalWidth =
@@ -228,10 +260,7 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
       )
       if (finite.length === 0) return ''
       const pts = finite
-        .map(
-          (p, i) =>
-            `${i === 0 ? 'M' : 'L'} ${svgNumber(lx(p.x))} ${svgNumber(ly(p.y))}`,
-        )
+        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${num(lx(p.x))} ${num(ly(p.y))}`)
         .join(' ')
       return `${pts} Z`
     }
@@ -242,19 +271,19 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
       const stroke = rgba(ann.style.strokeColor)
       // A non-finite stroke width falls back to SVG's initial value (1), not 0 —
       // a 0-width stroke is invisible, which reads as "the export is broken".
-      const sw = svgNumber(ann.style.strokeWidth, 1)
+      const sw = num(ann.style.strokeWidth * unitMM, unitMM)
       if (ann.shape?.type === 'text') {
-        const { lines, widths, size, box } = textLayout(ann, metrics)
+        const { lines, widths, size, box } = textLayout(ann, metrics, unitMM)
         // box[3]: its top-left, in mm with y up.
         const top = box[3] as { x: number; y: number }
         lines.forEach((line, i) => {
           const y = ly(top.y) + size * (1 + 1.3 * i)
           // textLength fits the viewer's font to the measured box, which framed the viewBox.
           const fit = widths[i]
-            ? ` textLength="${svgNumber(widths[i])}" lengthAdjust="spacingAndGlyphs"`
+            ? ` textLength="${num(widths[i])}" lengthAdjust="spacingAndGlyphs"`
             : ''
           paths.push(
-            `    <text x="${svgNumber(lx(top.x))}" y="${svgNumber(y)}" font-size="${svgNumber(size)}"${fit} fill="${stroke}">${escapeXml(line)}</text>`,
+            `    <text x="${num(lx(top.x))}" y="${num(y)}" font-size="${num(size)}"${fit} fill="${stroke}">${escapeXml(line)}</text>`,
           )
         })
         continue
@@ -274,12 +303,12 @@ export function annotationsToSVG(params: AnnotationsToSVGParams): string {
     // Panel coordinates are local, so record the mm origin they were shifted from:
     // mmX = xLocal + originX, mmY = originY - yLocal. Without this the export is
     // not invertible back to mm.
-    const originMM = `${svgNumber(panel.minX)} ${svgNumber(panel.maxY)}`
+    const originMM = `${num(panel.minX)} ${num(panel.maxY)}`
     groups.push(
-      `  <g data-slice-type="${svgNumber(panel.sliceType)}" data-slice-plane="${name}" data-origin-mm="${originMM}" transform="translate(${svgNumber(dx)} 0)">\n${paths.join('\n')}\n  </g>`,
+      `  <g data-slice-type="${num(panel.sliceType)}" data-slice-plane="${name}" data-origin-mm="${originMM}" transform="translate(${num(dx)} 0)">\n${paths.join('\n')}\n  </g>`,
     )
     dx += panel.maxX - panel.minX + gap
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgNumber(totalWidth)} ${svgNumber(totalHeight)}" width="${svgNumber(totalWidth)}" height="${svgNumber(totalHeight)}">\n${groups.join('\n')}\n</svg>\n`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(totalWidth)} ${num(totalHeight)}" width="${num(totalWidth)}" height="${num(totalHeight)}">\n${groups.join('\n')}\n</svg>\n`
 }

@@ -107,9 +107,7 @@ export const SETTING_SCHEMAS = {
           mm: z
             .number()
             .optional()
-            .describe(
-              'The slice position in world units. The crosshair otherwise.',
-            ),
+            .describe('The slice position in mm. The crosshair otherwise.'),
           fill: z
             .boolean()
             .optional()

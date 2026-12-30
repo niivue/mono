@@ -164,5 +164,6 @@ export function buildDerivedScalarVolume(
 ): NVImage {
   const map = nii2volume(scalarHeaderLike(source.hdr), data, name)
   if (source.isOrientationUnknown) map.isOrientationUnknown = true
+  map.spatialUnit = source.spatialUnit
   return map
 }

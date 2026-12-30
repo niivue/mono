@@ -214,9 +214,9 @@ old callback as `fetch: (url, init) => old(new Request(url, init))`.
 - 8, 16 and 32-bit integers, signed or unsigned, and 32 and 64-bit floats.
 - The usual compressors (blosc, gzip, zstd and others) and sharded arrays.
 - 8-bit grey or RGB JPEG-XL, in recent Chromium browsers only.
-- Voxel spacing and position come from the store: millimetres when every
-  spatial axis is in mm or larger, else micrometres (the crosshair readout
-  names the unit when it is not mm). A store that states no unit loads without
+- Voxel spacing and position come from the store, and NiiVue converts them to
+  mm. The crosshair readout shows mm when every spatial axis is in mm or
+  larger, else µm. A store that states no unit loads without
   one. Every channel and level of a store lines up in the same place.
 - Without an affine, axes that state an RFC-4 anatomical direction
   (left/right, anterior/posterior, inferior/superior) are placed on RAS;

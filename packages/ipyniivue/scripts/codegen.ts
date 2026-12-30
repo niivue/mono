@@ -1506,16 +1506,18 @@ function emitJs(api: ApiDescriptor): string {
   let outbox = []
   let outboxSeq = 0
   const sizes = new WeakMap()
+  const jsonBytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length
   // Returns false for a body that is too large. Jupyter closes the kernel
   // connection on a message over 10 MiB, and every waiting item travels in
-  // one message. Errors are small and always go.
-  const sendToPython = (body, latest = false) => {
+  // one message, along with \`extra\` bytes. Errors are kept short and always go.
+  const sendToPython = (body, latest = false, extra = 0) => {
     try {
+      for (const key of ["error", "message"]) if (body[key]) body[key] = body[key].slice(0, 2000)
       const ack = model.get("_msg_outbox_ack") || 0
       const last = outbox.findLastIndex((m) => !m.latest)
       const waiting = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
-      sizes.set(body, new TextEncoder().encode(JSON.stringify(body)).length)
-      const total = waiting.reduce((n, m) => n + sizes.get(m.body), sizes.get(body))
+      sizes.set(body, jsonBytes(body))
+      const total = waiting.reduce((n, m) => n + sizes.get(m.body), sizes.get(body) + extra)
       if (total > 10e6 && body.kind !== "error" && body.ok !== false) return false
       outbox = waiting
       outboxSeq = Math.max(outboxSeq, ack) + 1
@@ -1529,8 +1531,8 @@ function emitJs(api: ApiDescriptor): string {
   // Do not leave Python waiting on a closed viewer that may never be shown
   // again. The delay is for a cell that sends a command, then shows it.
   state.failIfClosed = (msg) => setTimeout(() => {
-    if (!state.released || !state.awaited.delete(msg)) return
-    const error = "the viewer is closed; display it again first"
+    if (!(state.released || state.attachFailed) || !state.awaited.delete(msg)) return
+    const error = "the viewer is closed or could not start; display it again first"
     sendToPython({ kind: "response", req_id: msg.req_id, ok: false, error })
   }, 5000)
   // Colab drops what a Python background task sends once its cell has ended,
@@ -1854,7 +1856,9 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  const cmdHandler = (msg, buffers) => {')
   lines.push('    if (msg?.req_id != null) {')
   lines.push('      state.awaited.add(msg)')
-  lines.push('      if (state.released) state.failIfClosed(msg)')
+  lines.push(
+    '      if (state.released || state.attachFailed) state.failIfClosed(msg)',
+  )
   lines.push('    }')
   lines.push('    state.commandQueue = state.commandQueue')
   lines.push('      .then(() => runCommand(msg, buffers))')
@@ -2071,13 +2075,19 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '      const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)',
   )
-  lines.push('      let mirrored = false')
+  lines.push('      let mirrored = 0 // bytes')
   lines.push('      if (rw && !state.pending[e.detail.property]) {')
-  lines.push('        state.fromViewer = true')
-  lines.push(
-    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null); mirrored = true } catch {}',
-  )
-  lines.push('        state.fromViewer = false')
+  lines.push(`        state.fromViewer = true
+        try {
+          const value = toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null
+          const bytes = jsonBytes(value)
+          if (bytes > 10e6) console.warn("ipyniivue: " + rw + " is too large to send to Python")
+          else {
+            model.set(rw, value)
+            mirrored = bytes
+          }
+        } catch {}
+        state.fromViewer = false`)
   lines.push('      }')
   lines.push(
     '      if (subscribedEvents === null || subscribedEvents.has(eventName)) {',
@@ -2085,7 +2095,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('        let detail = null')
   lines.push('        try { detail = toJsonSafe(e && e.detail) } catch {}')
   lines.push(
-    '        if (sendToPython({ kind: "event", name: eventName, detail }, isHighFreq) === false) {',
+    '        if (sendToPython({ kind: "event", name: eventName, detail }, isHighFreq, mirrored) === false) {',
   )
   lines.push(
     '          console.warn("ipyniivue: " + eventName + " event is too large to send to Python")',
@@ -2182,24 +2192,33 @@ function emitJs(api: ApiDescriptor): string {
     // Not restoreContext(): NiiVue takes that for a GPU failure and stops
     // rebuilding after two.
     state.released = false
-    if (!(await nv.reinitializeView())) {
-      state.released = true
-      state.awaited.forEach(state.failIfClosed)
-      removeView()
-      el.textContent = "NiiVue could not redraw this viewer. Display it again to retry."
-      return
-    }
-    state.mountedResolve?.()
+    state.rebuilt = nv.reinitializeView().then((ok) => {
+      if (ok) state.mountedResolve?.()
+      else {
+        state.released = true
+        state.awaited.forEach(state.failIfClosed)
+      }
+      return ok
+    })
+  }
+  // A second view can arrive while the first is still rebuilding.
+  if ((await state.rebuilt) === false) {
+    removeView()
+    el.textContent = "NiiVue could not redraw this viewer. Display it again to retry."
+    return
   }`)
   lines.push(
     '  // Only the first render performs the attach + seed. Subsequent',
   )
   lines.push('  // views reuse it.')
-  lines.push(`  state.attached ??= nv.attachToCanvas(state.box.firstChild)
+  lines.push(`  state.attachFailed = false
+  state.attached ??= nv.attachToCanvas(state.box.firstChild)
   try {
     await state.attached
   } catch (err) {
     state.attached = null
+    state.attachFailed = true
+    state.awaited.forEach(state.failIfClosed)
     removeView()
     throw err
   }`)

@@ -219,11 +219,12 @@ dtype}` instead of being truncated. Python's `_decode_js_value` in
 those wrappers back into `bytes`, so paths like
 `await nv.serialize_document()` return real bytes rather than a
 truncated `null`. A reply that would take the outbox past 10 MB is sent
-as an error instead, and an event is dropped with a console warning:
+as an error instead, and an event or a changed property that is too large
+is dropped with a console warning:
 Jupyter's server closes the kernel connection on a WebSocket message over
 10 MiB. A WebGL2 viewer closed for over a second frees its GPU context; an
-awaited command then gets an error after 5 seconds, and the others wait for
-the next view. The event sanitizer keeps the conservative caps
+awaited command then gets an error after 5 seconds, as it does when the
+viewer could not start, and the others wait for the next view. The event sanitizer keeps the conservative caps
 because event traffic is much higher-volume than command responses.
 
 After every successful command, the JS shim runs

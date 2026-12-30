@@ -27,7 +27,7 @@ class FakeNiiVue {
     return attachFails ? Promise.reject(new Error('no GPU')) : Promise.resolve()
   }
   reinitializeView() {
-    return Promise.resolve(!rebuildFails)
+    return new Promise((r) => setTimeout(() => r(!rebuildFails), 500))
   }
   animateTo() {
     log.push('animate:start')
@@ -61,6 +61,10 @@ class FakeNiiVue {
     this.linkedTo = targets
   }
   destroy() {}
+  customData?: string
+  setCustomData(value: string) {
+    this.customData = value
+  }
   setOpacity() {
     log.push('setOpacity')
   }
@@ -293,6 +297,18 @@ test('an event too large to send is dropped, and later replies still go', async 
   })
 })
 
+// Review of #1109: the property itself travels too, and so do long errors.
+test('an oversized property is not mirrored and a long error is cut', async () => {
+  const { model, responses } = await mounted()
+  viewers.at(-1)?.setCustomData('x'.repeat(11e6))
+  listeners.change?.({ detail: { property: 'customData' } })
+  expect(model.get('custom_data')).toBeUndefined()
+  model.send('y'.repeat(6e5))
+  await tick()
+  expect(responses[0]).toMatchObject({ ok: false })
+  expect(responses[0].error?.length).toBeLessThan(5000)
+})
+
 // Review of #1105: the first attach was tried once, whatever happened to it.
 test('a failed first attach is tried again on the next view', async () => {
   const fake = fakeModel()
@@ -301,11 +317,17 @@ test('a failed first attach is tried again on the next view', async () => {
     widget.render({ model: fake.model, el: { appendChild() {} } })
   attachFails = true
   await expect(render()).rejects.toThrow('no GPU')
+  const realSetTimeout = globalThis.setTimeout
+  g.setTimeout = (cb: () => void, ms = 0) => realSetTimeout(cb, ms / 1000)
+  const failedId = fake.model.send('__ready__')
+  g.setTimeout = realSetTimeout
+  await new Promise((r) => setTimeout(r, 30))
+  expect(fake.responses).toMatchObject([{ req_id: failedId, ok: false }])
   attachFails = false
   await render()
   const id = fake.model.send('__ready__')
   await tick()
-  expect(fake.responses).toMatchObject([{ req_id: id, ok: true }])
+  expect(fake.responses.at(-1)).toMatchObject({ req_id: id, ok: true })
 })
 
 // Review of #1105: a closed viewer gives up its GPU context after a second.
@@ -334,8 +356,10 @@ test('a closed viewer answers awaited calls, keeps the rest, and retries a faile
     expect(responses[0].error).toContain('closed')
 
     rebuildFails = true
-    await render()
+    const second = { appendChild() {}, textContent: '' }
+    await Promise.all([render(), widget.render({ model, el: second })])
     expect(el.textContent).toContain('could not')
+    expect(second.textContent).toContain('could not')
     expect(log).toEqual([])
 
     rebuildFails = false

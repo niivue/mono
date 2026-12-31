@@ -96,7 +96,7 @@ const current = new WeakMap<object, number>()
 export async function setFrame(group: object, frame: number): Promise<unknown> {
   if (computedShown.has(group)) await showFrames(group)
   current.set(group, frame)
-  const steps: Promise<void>[] = []
+  const steps: Promise<number>[] = []
   for (const nv of panes.values())
     for (const v of nv.volumes)
       if (v.frameSource?.group === group && v.id)

@@ -4434,9 +4434,9 @@
           "doc": "Frame index (0-based, clamped to valid range)"
         }
       ],
-      "returns": "Promise<void>",
+      "returns": "Promise<number>",
       "doc": "Set the current 4D frame for a volume.\n\nA volume with a `frameSource` (frames fetched on demand) loads the frame\nfor every volume of its source's group and resolves once it is shown; a\nnewer call supersedes a pending one (which then resolves with no change),\nand a failed load rejects, keeping the frame shown.",
-      "returnsDoc": null
+      "returnsDoc": "The frame shown when the call finishes, or 0 if volume not found.\nIf a newer call replaced this one, its frame may still be loading."
     },
     {
       "jsName": "setGlobalCamera",

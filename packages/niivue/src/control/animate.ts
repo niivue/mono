@@ -48,7 +48,7 @@ interface Track {
 export interface AnimationChannel {
   name: string
   tracks: Track[]
-  write: (values: number[]) => void | Promise<void>
+  write: (values: number[]) => void | Promise<unknown>
 }
 
 /** The clock and frame source a transition runs on. */
@@ -419,7 +419,7 @@ export class Animation {
   private write(s: ChannelState, values: number[]): Promise<boolean> {
     if (same(s.written, values)) return Promise.resolve(true)
     s.written = values
-    let out: void | Promise<void>
+    let out: void | Promise<unknown>
     try {
       out = s.channel.write(values)
     } catch (e) {

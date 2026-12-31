@@ -912,9 +912,8 @@ export class NVChunkedVolume {
    * points. A newer call aborts a pending one, which resolves unchanged; a
    * failed fetch rejects and keeps the shown frame.
    */
-  setFrame(frame: number): Promise<void> {
-    if (this.disposed) return Promise.resolve()
-    return this.host.setFrame4D(this.id, frame)
+  async setFrame(frame: number): Promise<void> {
+    if (!this.disposed) await this.host.setFrame4D(this.id, frame)
   }
 
   private readonly stagingBytes: number

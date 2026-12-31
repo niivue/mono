@@ -6410,14 +6410,19 @@ export default class NiiVue extends EventTarget {
    * and a failed load rejects, keeping the frame shown.
    * @param id - Volume ID (typically the URL or name)
    * @param frame - Frame index (0-based, clamped to valid range)
+   * @returns The frame shown when the call finishes, or 0 if volume not found.
+   *   If a newer call replaced this one, its frame may still be loading.
    */
-  async setFrame4D(id: string, frame: number): Promise<void> {
+  async setFrame4D(id: string, frame: number): Promise<number> {
     const vol = this.volumes.find((v) => v.id === id)
     if (!vol) {
       log.warn(`setFrame4D: volume with id "${id}" not found`)
-      return
+      return 0
     }
-    if (vol.frameSource) return this._setSourceFrame(vol.frameSource, frame)
+    if (vol.frameSource) {
+      await this._setSourceFrame(vol.frameSource, frame)
+      return this.getFrame4D(id)
+    }
     const maxFrame = (vol.nFrame4D ?? 1) - 1
     // frame4D is a frame INDEX: round to an integer and clamp. Guard NaN/Infinity
     // from a public caller (Math.min(NaN, max) is NaN, and NaN === frame4D is
@@ -6426,7 +6431,7 @@ export default class NiiVue extends EventTarget {
     const clamped = Number.isFinite(frame)
       ? Math.max(0, Math.min(Math.round(frame), maxFrame))
       : (vol.frame4D ?? 0)
-    if (clamped === vol.frame4D) return
+    if (clamped === vol.frame4D) return clamped
     vol.frame4D = clamped
     this.emit('frameChange', { volume: vol, frame: clamped })
     await this._updateGLChanged()
@@ -6437,6 +6442,7 @@ export default class NiiVue extends EventTarget {
     // programmatic frame changes alike.
     this.ensureGraphCursorVisible()
     this.createOnLocationChange()
+    return this.getFrame4D(id)
   }
 
   /**

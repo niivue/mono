@@ -304,7 +304,7 @@ it('an older upload landing late does not overwrite a newer compute', async () =
   const leave = joinFrames('late', a, undefined, null)
   await a.loadVolumes([{ url: split.image, frameSource: split.frames }])
   // Hold the computed upload, not the frame cancel's reload.
-  a.setFrame4D = async () => {}
+  a.setFrame4D = async () => 0
   const update = a.updateVolumeData.bind(a)
   let release = () => {}
   let held = true

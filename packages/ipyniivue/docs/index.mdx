@@ -6,7 +6,6 @@ sidebar:
   order: 0
 ---
 
-import { TabItem, Tabs } from '@astrojs/starlight/components'
 import { withBase } from '../../../apps/docs/src/site'
 
 ipyniivue puts a NiiVue viewer in a Jupyter notebook. You control it from
@@ -44,43 +43,29 @@ NiiVue. Its code needs changes to run on version 3: see
 
 ## Install
 
-At the moment `pip install ipyniivue` gives you version 2. To use version 3,
-install it from this repository. You need [Bun](https://bun.sh) and
-Python 3.10 or newer.
+Version 3 is a release candidate, and `pip install ipyniivue` still gives you
+version 2. Ask for version 3 with `--pre`. It needs Python 3.10 or newer:
+
+```bash
+pip install --upgrade --pre ipyniivue
+```
+
+To load NumPy arrays, install `"ipyniivue[arrays]"` the same way, which adds
+NumPy and nibabel. The notebooks also need JupyterLab, or another host from
+the list above.
+
+To work on ipyniivue itself, build it from the repository, with
+[Bun](https://bun.sh) and [Pixi](https://pixi.sh). This opens JupyterLab with
+everything the example notebooks need:
 
 ```bash
 git clone https://github.com/niivue/mono.git
 cd mono
 bun install
 bunx nx codegen ipyniivue
-```
-
-The last command builds the widget's JavaScript, which the Python package
-loads into the browser. Then install the package and start JupyterLab:
-
-<Tabs syncKey="py">
-  <TabItem label="pip">
-
-```bash
-cd packages/ipyniivue
-pip install -e ".[examples]"
-jupyter lab
-```
-
-  </TabItem>
-  <TabItem label="pixi">
-
-```bash
 cd packages/ipyniivue
 pixi run -e notebook lab
 ```
-
-  </TabItem>
-</Tabs>
-
-The `examples` extra brings JupyterLab, plus NumPy and nibabel for loading
-arrays. `pip install -e .` installs the widget alone, and
-`pip install -e ".[arrays]"` adds only NumPy and nibabel.
 
 ## Your first viewer
 

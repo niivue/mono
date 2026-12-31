@@ -14,10 +14,10 @@ marimo.
 Version 3 is a release candidate, so ask for it by name:
 
 ```bash
-pip install --pre ipyniivue
+pip install --upgrade --pre ipyniivue
 ```
 
-Add `[arrays]` to load NumPy arrays: `pip install --pre "ipyniivue[arrays]"`.
+Add `[arrays]` to load NumPy arrays: `pip install --upgrade --pre "ipyniivue[arrays]"`.
 
 ## Use
 

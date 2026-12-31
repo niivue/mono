@@ -57,7 +57,7 @@
     "dev": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite --port 5273 --strictPort --open /examples/index.html",
     "dev:perf": "bun run codegen:assets && bunx --bun vite --port 5273 --strictPort --open /examples/benchmark.html",
     "build": "bun run codegen:assets && bunx --bun vite build --config vite.config.lib.ts && bun run build:standalone",
-    "build:standalone": "bunx --bun vite build --config vite.config.standalone.ts && bun run scripts/check-standalone.ts",
+    "build:standalone": "bunx --bun vite build --config vite.config.standalone.ts && bunx --bun vite build --config vite.config.iife.ts && bun run scripts/check-standalone.ts",
     "build:examples": "bun run codegen:assets && bun run gen-fixtures && bunx --bun vite build --config vite.config.examples.ts",
     "check:demos": "bun scripts/check-demos.ts",
     "deploy": "bun run codegen:assets && bun run gen-fixtures && DEV_IMAGES_EMIT=1 bunx --bun vite build --config vite.config.examples.ts --mode production",

@@ -1,3 +1,10 @@
+## 1.0.0-rc.294 (2026-12-31)
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.376
+- Updated nv-ext-microscopy to 1.0.0-rc.59
+
 ## 1.0.0-rc.293 (2026-12-30)
 
 ### Updated Dependencies

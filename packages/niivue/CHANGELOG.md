@@ -1,3 +1,14 @@
+## 1.0.0-rc.376 (2026-12-31)
+
+### Fixes
+
+- **niivue:** return the shown frame from setFrame4D ([#1112](https://github.com/niivue/mono/pull/1112), [#1111](https://github.com/niivue/mono/issues/1111))
+
+### Thank You
+
+- Chris Rorden
+- Claude Opus 5.6
+
 ## 1.0.0-rc.375 (2026-12-30)
 
 ### Features

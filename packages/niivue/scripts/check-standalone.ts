@@ -22,6 +22,7 @@ const REQUIRED_ENTRIES = [
   'niivue.js',
   'niivue.webgl2.js',
   'niivue.webgpu.js',
+  'niivue.webgl2.iife.js',
   'viewport.js',
   'assets/fonts/index.js',
   'assets/matcaps/index.js',

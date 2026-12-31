@@ -10,6 +10,7 @@
         "typescript",
         "{projectRoot}/vite.config.lib.ts",
         "{projectRoot}/vite.config.standalone.ts",
+        "{projectRoot}/vite.config.iife.ts",
         "{projectRoot}/vite.config.js",
         "{projectRoot}/src/**/*",
         "{projectRoot}/public/**/*",

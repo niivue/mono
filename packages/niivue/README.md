@@ -174,6 +174,7 @@ dist/standalone/
   niivue.js              # same API as @niivue/niivue (both backends)
   niivue.webgl2.js       # same API as @niivue/niivue/webgl2
   niivue.webgpu.js       # same API as @niivue/niivue/webgpu
+  niivue.webgl2.iife.js  # niivue.webgl2.js as one classic script (global `niivue`)
   viewport.js            # same API as @niivue/niivue/viewport
   assets/fonts/index.js
   assets/matcaps/index.js
@@ -233,6 +234,24 @@ Or point the import map at a CDN copy of the same folder:
   }
 </script>
 ```
+
+A page that must be a single HTML file can inline `niivue.webgl2.iife.js`
+(WebGL2 only, about 1.8 MB, 0.66 MB gzipped), also served at
+`https://cdn.jsdelivr.net/npm/@niivue/niivue@<version>/dist/standalone/niivue.webgl2.iife.js`:
+
+```html
+<meta charset="utf-8" />
+<canvas id="gl1"></canvas>
+<script>/* contents of niivue.webgl2.iife.js */</script>
+<script>
+  const nv = new niivue.NiiVue()
+  nv.attachToCanvas(document.getElementById('gl1'))
+</script>
+```
+
+The script needs the UTF-8 declaration. Embed volumes as data URLs
+(`{ url: 'data:;base64,...', name: 'brain.nii.gz' }`): WebKit cannot read a
+volume from a `File` when the page is opened from disk.
 
 Node tools that need the folder's location can resolve it through the package
 exports: `import.meta.resolve('@niivue/niivue/standalone')` returns the URL of

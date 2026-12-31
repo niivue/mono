@@ -43,6 +43,23 @@ the right one, pass the name to use, such as `name="t1.nii.gz"`.
 For very large files a URL is faster, because the bytes do not have to pass
 through Python.
 
+## From DICOM
+
+Convert the files to NIfTI with dcm2niix (`pip install dcm2niix`), then load
+the result:
+
+```python
+import subprocess
+
+import dcm2niix
+
+subprocess.run([dcm2niix.bin, "-z", "y", "-f", "ct", "-o", "out", "dicom_folder"], check=True)
+nv.add_volume_from_path("out/ct.nii.gz")
+```
+
+The `out` folder must exist. The [Imaging Data Commons
+notebook](/gallery/python-idc/) also finds and downloads a public scan.
+
 ## From a NumPy array
 
 ```python

@@ -141,8 +141,9 @@ try {
     await page.waitForFunction(lost)
     // The screenshot asked for at once has to wait for the rebuilt view.
     await page.evaluate(
-      `a.call('saveBitmap', ['a.png']); a.show().then((hide) => { a.hide = hide })`,
+      `a.saved = a.call('saveBitmap', ['a.png']); a.show().then((hide) => { a.hide = hide })`,
     )
+    deepStrictEqual(await page.evaluate('a.saved.then((r) => r.ok)'), true)
     await page.waitForTimeout(500)
     await check('a', 300)
   }

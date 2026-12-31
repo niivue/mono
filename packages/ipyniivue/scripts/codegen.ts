@@ -1339,6 +1339,9 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    mountedResolve,')
   lines.push('    mountedPromise,')
   lines.push('    commandQueue: Promise.resolve(),')
+  lines.push(
+    '    awaited: new Set(), // not started, and Python waits for a reply',
+  )
   lines.push('    lastInboxSeq: 0,')
   lines.push('    attached: null,')
   lines.push('    hasAttached: false,')
@@ -1413,6 +1416,10 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '  if (response && v instanceof ArrayBuffer) return toBinaryPayload(v)',
   )
+  lines.push(
+    '  // As JSON writes them. Otherwise the echo from Python looks like a change.',
+  )
+  lines.push('  if (t === "number" && !Number.isFinite(v)) return null')
   lines.push('  if (t !== "object") return v')
   lines.push(
     '  // DOM events keep their fields in prototype getters, which Object.keys skips.',
@@ -1502,25 +1509,44 @@ function emitJs(api: ApiDescriptor): string {
   // page showing this widget may have raised.
   let outbox = []
   let outboxSeq = 0
+  const pendingTraits = new Map()
+  const jsonBytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length
+  const fits = (bytes, items, trait) => {
+    const ack = model.get("_msg_outbox_ack") || 0
+    for (const m of items) if (m.seq > ack) bytes += m.bytes
+    for (const [k, t] of pendingTraits) if (k !== trait && t.seq > ack) bytes += t.bytes
+    return bytes <= 10e6
+  }
+  // Returns whether the body was sent. Jupyter closes the kernel
+  // connection on a message over 10 MiB, and every waiting item and pending
+  // mirrored trait can travel in one message. Errors and sync markers always go.
   const sendToPython = (body, latest = false) => {
     try {
+      for (const key of ["error", "message"]) if (body[key]) body[key] = body[key].slice(0, 2000)
       const ack = model.get("_msg_outbox_ack") || 0
       const last = outbox.findLastIndex((m) => !m.latest)
-      outbox = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
+      const waiting = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
+      const bytes = jsonBytes(body)
+      if (body.kind !== "error" && body.kind !== "sync" && body.ok !== false && !fits(bytes, waiting)) return false
+      outbox = waiting
       outboxSeq = Math.max(outboxSeq, ack) + 1
-      outbox.push({ seq: outboxSeq, latest, body })
+      outbox.push({ seq: outboxSeq, latest, body, bytes })
       model.set("_msg_outbox", [...outbox])
       model.save_changes()
+      return true
     } catch (err) {
       console.warn("ipyniivue: outbox write failed:", err)
+      return false
     }
   }
-  // Jupyter closes the kernel connection on a message over 10 MiB, and every
-  // waiting item travels in one message.
-  const fitsOutbox = (body) => {
-    const ack = model.get("_msg_outbox_ack") || 0
-    return JSON.stringify([...outbox.filter((m) => m.seq > ack), body]).length < 10e6
-  }
+  // Do not leave Python waiting on a closed viewer that may never be shown
+  // again. The delay is for a cell that sends a command, then shows it.
+  state.failIfClosed = (req) => setTimeout(() => {
+    if (!(state.released || state.attachFailed) || !state.awaited.delete(req)) return
+    req.msg = req.buffers = null
+    const error = "the viewer is closed or could not start; display it again first"
+    sendToPython({ kind: "response", req_id: req.reqId, ok: false, error })
+  }, 5000)
   // Colab drops what a Python background task sends once its cell has ended,
   // but not what Python sends while handling a message: so ask for it.
   const colabPoll = globalThis.google?.colab && setInterval(() => {
@@ -1568,24 +1594,24 @@ function emitJs(api: ApiDescriptor): string {
     '  // add_mesh_from_bytes), supplied by `decodeInboxBuffer` when the',
   )
   lines.push('  // inbox body has a base64 `_b64` field.')
-  lines.push('  const runCommand = async (msg, buffers) => {')
+  lines.push('  const runCommand = async (req) => {')
+  lines.push('    await state.mountedPromise')
+  lines.push('    const { msg, buffers, reqId } = req')
+  lines.push('    // failIfClosed answered it.')
+  lines.push('    if (reqId !== null && !state.awaited.delete(req)) return')
   lines.push('    if (!msg || typeof msg !== "object") return')
   lines.push('    if (typeof msg.cmd !== "string") return')
-  lines.push('    const reqId = msg.req_id ?? null')
   lines.push('    const respond = (ok, payload) => {')
   lines.push('      if (reqId === null) return')
   lines.push('      const body = { kind: "response", req_id: reqId, ok }')
   lines.push('      if (ok) body.result = payload')
   lines.push('      else body.error = String(payload)')
-  lines.push('      if (ok && !fitsOutbox(body)) {')
+  lines.push('      if (!sendToPython(body) && ok) {')
   lines.push(
     '        respond(false, "result is too large to send to Python (10 MB limit, about 7 MB of bytes, shared by waiting results)")',
   )
-  lines.push('        return')
   lines.push('      }')
-  lines.push('      sendToPython(body)')
   lines.push('    }')
-  lines.push('    await state.mountedPromise')
   lines.push('    if (msg.cmd === "__ready__") {')
   lines.push('      if (reqId !== null) respond(true, true)')
   lines.push('      return')
@@ -1840,8 +1866,15 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    }')
   lines.push('  }')
   lines.push('  const cmdHandler = (msg, buffers) => {')
+  lines.push('    const req = { msg, buffers, reqId: msg?.req_id ?? null }')
+  lines.push('    if (req.reqId !== null) {')
+  lines.push('      state.awaited.add(req)')
+  lines.push(
+    '      if (state.released || state.attachFailed) state.failIfClosed(req)',
+  )
+  lines.push('    }')
   lines.push('    state.commandQueue = state.commandQueue')
-  lines.push('      .then(() => runCommand(msg, buffers))')
+  lines.push('      .then(() => runCommand(req))')
   lines.push('      .catch((err) => {')
   lines.push("        console.error('ipyniivue: command queue error:', err)")
   lines.push('      })')
@@ -2057,23 +2090,30 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      let mirrored = false')
   lines.push('      if (rw && !state.pending[e.detail.property]) {')
-  lines.push('        state.fromViewer = true')
-  lines.push(
-    '        try { model.set(rw, toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null); mirrored = true } catch {}',
-  )
-  lines.push('        state.fromViewer = false')
+  lines.push(`        state.fromViewer = true
+        try {
+          const value = toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null
+          const bytes = jsonBytes(value)
+          if (sameJsonValue(model.get(rw), value)) {
+            // Python has it, and may have set it.
+          } else if (fits(bytes, outbox, rw)) {
+            model.set(rw, value)
+            pendingTraits.set(rw, { seq: Math.max(outboxSeq, model.get("_msg_outbox_ack") || 0) + 1, bytes })
+            mirrored = true
+          } else {
+            console.warn("ipyniivue: " + rw + " is too large to send to Python with what is waiting")
+          }
+        } catch {}
+        state.fromViewer = false`)
   lines.push('      }')
-  lines.push(
-    '      if (subscribedEvents === null || subscribedEvents.has(eventName)) {',
-  )
-  lines.push('        let detail = null')
-  lines.push('        try { detail = toJsonSafe(e && e.detail) } catch {}')
-  lines.push(
-    '        sendToPython({ kind: "event", name: eventName, detail }, isHighFreq)',
-  )
-  lines.push('      } else if (mirrored) {')
-  lines.push('        try { model.save_changes() } catch {}')
-  lines.push('      }')
+  lines.push(`      let sent = false
+      if (subscribedEvents === null || subscribedEvents.has(eventName)) {
+        let detail = null
+        try { detail = toJsonSafe(e && e.detail) } catch {}
+        sent = sendToPython({ kind: "event", name: eventName, detail }, isHighFreq)
+        if (!sent) console.warn("ipyniivue: " + eventName + " event is too large to send to Python")
+      }
+      if (mirrored && !sent) sendToPython({ kind: "sync" }, true)`)
   lines.push('    }')
   lines.push('    state.nv.addEventListener(eventName, handler)')
   lines.push('    evtListeners.push([eventName, handler])')
@@ -2089,6 +2129,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('  // Cleanup on widget disposal.')
   lines.push('  return () => {')
   lines.push('    clearInterval(colabPoll)')
+  lines.push('    state.awaited.clear()')
   lines.push('    model.off("change:_msg_inbox", inboxHandler)')
   lines.push('    model.off("change:_subscribed_events", subHandler)')
   lines.push('    model.off("change:height", heightHandler)')
@@ -2149,7 +2190,11 @@ function emitJs(api: ApiDescriptor): string {
     state.box = box
   }
   el.appendChild(state.box)
-  state.views.push(el)`)
+  state.views.push(el)
+  const removeView = () => {
+    state.views.splice(state.views.indexOf(el), 1)
+    state.views.at(-1)?.appendChild(state.box)
+  }`)
   lines.push('  // One animation frame for layout to measure the parent.')
   lines.push('  await new Promise((r) => requestAnimationFrame(() => r()))')
   lines.push('')
@@ -2157,15 +2202,36 @@ function emitJs(api: ApiDescriptor): string {
     // Not restoreContext(): NiiVue takes that for a GPU failure and stops
     // rebuilding after two.
     state.released = false
-    await nv.reinitializeView()
-    state.mountedResolve?.()
+    state.rebuilt = nv.reinitializeView().then((ok) => {
+      if (ok) state.mountedResolve?.()
+      else {
+        state.released = true
+        state.awaited.forEach(state.failIfClosed)
+      }
+      return ok
+    })
+  }
+  // A second view can arrive while the first is still rebuilding.
+  if ((await state.rebuilt) === false) {
+    removeView()
+    el.textContent = "NiiVue could not redraw this viewer. Display it again to retry."
+    return
   }`)
   lines.push(
     '  // Only the first render performs the attach + seed. Subsequent',
   )
   lines.push('  // views reuse it.')
-  lines.push('  state.attached ??= nv.attachToCanvas(state.box.firstChild)')
-  lines.push('  await state.attached')
+  lines.push(`  state.attachFailed = false
+  state.attached ??= nv.attachToCanvas(state.box.firstChild)
+  try {
+    await state.attached
+  } catch (err) {
+    state.attached = null
+    state.attachFailed = true
+    state.awaited.forEach(state.failIfClosed)
+    removeView()
+    throw err
+  }`)
   lines.push('  if (!state.hasAttached) {')
   lines.push('    state.hasAttached = true')
   lines.push('    refreshLinksTo(model.get("_viewer_id"))')
@@ -2244,8 +2310,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    }')
   lines.push('  }')
   lines.push('  return () => {')
-  lines.push(`    state.views.splice(state.views.indexOf(el), 1)
-    state.views.at(-1)?.appendChild(state.box)
+  lines.push(`    removeView()
     // Rerunning a cell drops its view but Python keeps the old widget. Free
     // the GPU: browsers allow about 16 WebGL contexts, then blank the oldest.
     // NiiVue rebuilds the scene if the widget is shown again.
@@ -2258,6 +2323,7 @@ function emitJs(api: ApiDescriptor): string {
       state.released = true
       // Commands wait for the next view, as they did for the first.
       state.mountedPromise = new Promise((r) => { state.mountedResolve = r })
+      state.awaited.forEach(state.failIfClosed)
     }, 1000)`)
   lines.push('  }')
   lines.push('}')

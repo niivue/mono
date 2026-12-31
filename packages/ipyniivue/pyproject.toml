@@ -47,6 +47,8 @@ examples = [
   "ipykernel>=6",
   "nbclient>=0.10",
   "nbformat>=5",
+  "idc-index>=0.14",
+  "dcm2niix>=1.0.20261029",
 ]
 
 [build-system]
@@ -111,6 +113,11 @@ nbclient = ">=0.10"
 nbformat = ">=5"
 nbconvert-core = ">=7"
 nibabel = ">=5"
+
+[tool.pixi.feature.notebook.pypi-dependencies]
+# For `30_idc.ipynb`.
+idc-index = ">=0.14"
+dcm2niix = ">=1.0.20261029"
 
 [tool.pixi.feature.notebook.tasks]
 # Headless execution of the smoke-test notebook. Verifies Python-side

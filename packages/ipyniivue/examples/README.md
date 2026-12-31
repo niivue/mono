@@ -35,5 +35,6 @@ Most of the others are ports of selected
 | `27_linked_viewers.ipynb` | n/a | Two viewers that follow each other with `broadcast_to` |
 | `28_events.ipynb` | n/a | Python callbacks for crosshair moves and clicks |
 | `29_cifti.ipynb` | `cifti.html` | CIFTI-2 label and scalar maps on a cortical surface |
+| `30_idc.ipynb` | n/a | Chest CT from Imaging Data Commons, converted from DICOM with dcm2niix (downloads 68 MB) |
 
-Data comes from `https://data.niivue.com`.
+Data comes from `https://data.niivue.com`, except `30_idc.ipynb`.

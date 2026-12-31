@@ -117,6 +117,10 @@ const NON_SERIALIZABLE_METHODS = new Map<string, string>([
   ],
 ])
 
+// Kept fire-and-forget in Python: as `async` methods, existing calls without
+// `await` would silently do nothing.
+const SENT_WITHOUT_REPLY = new Set(['setFrame4D'])
+
 // NiiVue events the JS template silences before forwarding to Python.
 // `canvasResize` and `viewAttached` fire at every layout tick during
 // mount (tens to hundreds of times per second on cold load); forwarding
@@ -536,7 +540,8 @@ for (const m of methods) {
       jsName: m.getName(),
       pyName: snakeCase(m.getName()),
       isAsync: m.isAsync(),
-      returnsValue: methodReturnsValue(returnsText),
+      returnsValue:
+        !SENT_WITHOUT_REPLY.has(m.getName()) && methodReturnsValue(returnsText),
       params,
       returns: returnsText,
       doc: methodDoc.description,

@@ -435,7 +435,7 @@ segmentation / interpolation tools ship in `@niivue/nv-ext-drawing`.
 | Feature | Kind | Async | Notes |
 |---|---|---|---|
 | `getFrame4D(id)` | Method | No | Current frame index |
-| `setFrame4D(id, frame)` | Method | Yes | |
+| `setFrame4D(id, frame)` | Method | Yes | Resolves with the frame shown |
 | `NVChunkedVolume` lazy frames | Method | Yes | `loadChunkedVolume(source, { frame, frameGroup })`, `setFrame(t)`: a streamed source with `frames` switches time points, the whole group in one update |
 | `loadDeferred4DVolumes(id)` | Method | Yes | Pull remaining frames |
 | `isGraphVisible`, `graphNormalizeValues`, `graphIsRangeCalMinMax` | Prop | — | 4D graph overlay |

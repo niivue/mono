@@ -193,7 +193,8 @@ test('a deferred reload that returns fewer frames keeps the ones shown', async (
   try {
     await nv.loadVolumes([{ url: '/bold.nii', limitFrames4D: 5 }])
     const vol = nv.volumes[0]
-    await nv.setFrame4D(vol.id as string, 4)
+    expect(await nv.setFrame4D(vol.id as string, 99)).toBe(4)
+    expect(await nv.setFrame4D(vol.id as string, 99)).toBe(4) // already shown
     await nv.loadDeferred4DVolumes(vol.id as string)
     expect([vol.frame4D, vol.nFrame4D, vol.nTotalFrame4D]).toEqual([4, 5, 5])
     expect(vol.hdr.dims[4]).toBe(5)

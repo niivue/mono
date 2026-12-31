@@ -76,8 +76,7 @@ test('setFrame4D fetches the frame and switches the whole group together', async
   expect(nv.volumes[0].nFrame4D).toBe(1)
   expect(nv.volumes[0].frame4D).toBe(0)
   // Clamped to the source's frame count.
-  await nv.setFrame4D('c0.nii', 99)
-  expect(nv.getFrame4D('c0.nii')).toBe(4)
+  expect(await nv.setFrame4D('c0.nii', 99)).toBe(4)
 })
 
 test('the latest request wins and aborts the one before it', async () => {

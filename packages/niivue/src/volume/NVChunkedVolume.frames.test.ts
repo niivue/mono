@@ -487,7 +487,7 @@ test('a switch before the first floor lands shows the target frame floor, never 
   })
   const nv = new NiiVue({ backend: 'webgl2' })
   // Asked for before the floor's read starts.
-  let switching: Promise<void> | undefined
+  let switching: Promise<number> | undefined
   nv.addEventListener('volumeLoaded', () => {
     switching ??= nv.setFrame4D(nv.volumes[0].id ?? '', 1)
   })

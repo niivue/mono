@@ -1,3 +1,13 @@
+## 1.0.0-rc.377 (2026-12-31)
+
+### Features
+
+- **niivue:** ship a single-file WebGL2 build ([#1114](https://github.com/niivue/mono/pull/1114))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.376 (2026-12-31)
 
 ### Fixes

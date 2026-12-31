@@ -24,6 +24,10 @@ packages/ipyniivue/src/ipyniivue/static/widget.js
 .claude/worktrees
 .claude/settings.local.json
 
+# Downloads of ipyniivue's 30_idc.ipynb
+packages/ipyniivue/examples/idc_dicom/
+packages/ipyniivue/examples/idc_nifti/
+
 # OS junk
 .DS_Store
 

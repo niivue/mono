@@ -332,6 +332,8 @@ const toJsonSafe = (v, seen, full = false, response = false) => {
     return response ? toBinaryPayload(v) : null
   }
   if (response && v instanceof ArrayBuffer) return toBinaryPayload(v)
+  // As JSON writes them. Otherwise the echo from Python looks like a change.
+  if (t === "number" && !Number.isFinite(v)) return null
   if (t !== "object") return v
   // DOM events keep their fields in prototype getters, which Object.keys skips.
   if (!response && typeof Event === "function" && v instanceof Event) {
@@ -399,35 +401,43 @@ async function initialize({ model }) {
   // page showing this widget may have raised.
   let outbox = []
   let outboxSeq = 0
-  const sizes = new WeakMap()
+  const pendingTraits = new Map()
   const jsonBytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length
-  // Returns false for a body that is too large. Jupyter closes the kernel
-  // connection on a message over 10 MiB, and every waiting item travels in
-  // one message, along with `extra` bytes. Errors are kept short and always go.
-  const sendToPython = (body, latest = false, extra = 0) => {
+  const fits = (bytes, items, trait) => {
+    const ack = model.get("_msg_outbox_ack") || 0
+    for (const m of items) if (m.seq > ack) bytes += m.bytes
+    for (const [k, t] of pendingTraits) if (k !== trait && t.seq > ack) bytes += t.bytes
+    return bytes <= 10e6
+  }
+  // Returns whether the body was sent. Jupyter closes the kernel
+  // connection on a message over 10 MiB, and every waiting item and pending
+  // mirrored trait can travel in one message. Errors and sync markers always go.
+  const sendToPython = (body, latest = false) => {
     try {
       for (const key of ["error", "message"]) if (body[key]) body[key] = body[key].slice(0, 2000)
       const ack = model.get("_msg_outbox_ack") || 0
       const last = outbox.findLastIndex((m) => !m.latest)
       const waiting = outbox.filter((m, i) => m.seq > ack && !(latest && i > last && m.body.name === body.name))
-      sizes.set(body, jsonBytes(body))
-      const total = waiting.reduce((n, m) => n + sizes.get(m.body), sizes.get(body) + extra)
-      if (total > 10e6 && body.kind !== "error" && body.ok !== false) return false
+      const bytes = jsonBytes(body)
+      if (body.kind !== "error" && body.kind !== "sync" && body.ok !== false && !fits(bytes, waiting)) return false
       outbox = waiting
       outboxSeq = Math.max(outboxSeq, ack) + 1
-      outbox.push({ seq: outboxSeq, latest, body })
+      outbox.push({ seq: outboxSeq, latest, body, bytes })
       model.set("_msg_outbox", [...outbox])
       model.save_changes()
+      return true
     } catch (err) {
       console.warn("ipyniivue: outbox write failed:", err)
+      return false
     }
   }
   // Do not leave Python waiting on a closed viewer that may never be shown
   // again. The delay is for a cell that sends a command, then shows it.
-  state.failIfClosed = (msg) => setTimeout(() => {
-    if (!(state.released || state.attachFailed) || !state.awaited.delete(msg)) return
+  state.failIfClosed = (req) => setTimeout(() => {
+    if (!(state.released || state.attachFailed) || !state.awaited.delete(req)) return
+    req.msg = req.buffers = null
     const error = "the viewer is closed or could not start; display it again first"
-    sendToPython({ kind: "response", req_id: msg.req_id, ok: false, error })
+    sendToPython({ kind: "response", req_id: req.reqId, ok: false, error })
   }, 5000)
   // Colab drops what a Python background task sends once its cell has ended,
   // but not what Python sends while handling a message: so ask for it.
@@ -468,22 +478,22 @@ async function initialize({ model }) {
   // payloads (raw NIfTI/mesh bytes from add_volume_from_bytes /
   // add_mesh_from_bytes), supplied by `decodeInboxBuffer` when the
   // inbox body has a base64 `_b64` field.
-  const runCommand = async (msg, buffers) => {
+  const runCommand = async (req) => {
+    await state.mountedPromise
+    const { msg, buffers, reqId } = req
+    // failIfClosed answered it.
+    if (reqId !== null && !state.awaited.delete(req)) return
     if (!msg || typeof msg !== "object") return
     if (typeof msg.cmd !== "string") return
-    const reqId = msg.req_id ?? null
     const respond = (ok, payload) => {
       if (reqId === null) return
       const body = { kind: "response", req_id: reqId, ok }
       if (ok) body.result = payload
       else body.error = String(payload)
-      if (sendToPython(body) === false) {
+      if (!sendToPython(body) && ok) {
         respond(false, "result is too large to send to Python (10 MB limit, about 7 MB of bytes, shared by waiting results)")
       }
     }
-    await state.mountedPromise
-    // failIfClosed answered it.
-    if (reqId !== null && !state.awaited.delete(msg)) return
     if (msg.cmd === "__ready__") {
       if (reqId !== null) respond(true, true)
       return
@@ -653,12 +663,13 @@ async function initialize({ model }) {
     }
   }
   const cmdHandler = (msg, buffers) => {
-    if (msg?.req_id != null) {
-      state.awaited.add(msg)
-      if (state.released || state.attachFailed) state.failIfClosed(msg)
+    const req = { msg, buffers, reqId: msg?.req_id ?? null }
+    if (req.reqId !== null) {
+      state.awaited.add(req)
+      if (state.released || state.attachFailed) state.failIfClosed(req)
     }
     state.commandQueue = state.commandQueue
-      .then(() => runCommand(msg, buffers))
+      .then(() => runCommand(req))
       .catch((err) => {
         console.error('ipyniivue: command queue error:', err)
       })
@@ -806,30 +817,32 @@ async function initialize({ model }) {
       // its trait; sendToPython's save_changes flushes it. fromViewer keeps
       // the observer from writing the JSON copy back into NiiVue.
       const rw = eventName === "change" && RW_PY_NAME.get(e?.detail?.property)
-      let mirrored = 0 // bytes
+      let mirrored = false
       if (rw && !state.pending[e.detail.property]) {
         state.fromViewer = true
         try {
           const value = toJsonSafe(state.nv[e.detail.property], undefined, true) ?? null
           const bytes = jsonBytes(value)
-          if (bytes > 10e6) console.warn("ipyniivue: " + rw + " is too large to send to Python")
-          else {
+          if (sameJsonValue(model.get(rw), value)) {
+            // Python has it, and may have set it.
+          } else if (fits(bytes, outbox, rw)) {
             model.set(rw, value)
-            mirrored = bytes
+            pendingTraits.set(rw, { seq: Math.max(outboxSeq, model.get("_msg_outbox_ack") || 0) + 1, bytes })
+            mirrored = true
+          } else {
+            console.warn("ipyniivue: " + rw + " is too large to send to Python with what is waiting")
           }
         } catch {}
         state.fromViewer = false
       }
+      let sent = false
       if (subscribedEvents === null || subscribedEvents.has(eventName)) {
         let detail = null
         try { detail = toJsonSafe(e && e.detail) } catch {}
-        if (sendToPython({ kind: "event", name: eventName, detail }, isHighFreq, mirrored) === false) {
-          console.warn("ipyniivue: " + eventName + " event is too large to send to Python")
-          if (mirrored) model.save_changes()
-        }
-      } else if (mirrored) {
-        try { model.save_changes() } catch {}
+        sent = sendToPython({ kind: "event", name: eventName, detail }, isHighFreq)
+        if (!sent) console.warn("ipyniivue: " + eventName + " event is too large to send to Python")
       }
+      if (mirrored && !sent) sendToPython({ kind: "sync" }, true)
     }
     state.nv.addEventListener(eventName, handler)
     evtListeners.push([eventName, handler])
@@ -843,6 +856,7 @@ async function initialize({ model }) {
   // Cleanup on widget disposal.
   return () => {
     clearInterval(colabPoll)
+    state.awaited.clear()
     model.off("change:_msg_inbox", inboxHandler)
     model.off("change:_subscribed_events", subHandler)
     model.off("change:height", heightHandler)

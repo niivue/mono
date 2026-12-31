@@ -65,6 +65,9 @@ class FakeNiiVue {
   setCustomData(value: string) {
     this.customData = value
   }
+  serializeDocument() {
+    return 'z'.repeat(6e6)
+  }
   setOpacity() {
     log.push('setOpacity')
   }
@@ -126,6 +129,8 @@ function fakeModel() {
     get: (k: string) => values[k],
     set: (k: string, v: unknown) => {
       values[k] = v
+      if (k === '_subscribed_events')
+        for (const h of handlers[`change:${k}`] ?? []) h()
       if (k !== '_msg_outbox') return
       const body = (v as { body: { kind?: string } }[]).at(-1)?.body
       if (body?.kind === 'response')
@@ -297,7 +302,8 @@ test('an event too large to send is dropped, and later replies still go', async 
   })
 })
 
-// Review of #1109: the property itself travels too, and so do long errors.
+// Review of #1109: the property itself travels too, shares the budget with
+// pending replies until acknowledged, and long errors are cut.
 test('an oversized property is not mirrored and a long error is cut', async () => {
   const { model, responses } = await mounted()
   viewers.at(-1)?.setCustomData('x'.repeat(11e6))
@@ -307,27 +313,51 @@ test('an oversized property is not mirrored and a long error is cut', async () =
   await tick()
   expect(responses[0]).toMatchObject({ ok: false })
   expect(responses[0].error?.length).toBeLessThan(5000)
+
+  // Unsubscribed mirrored property + reply in one merged save must stay under 10 MB.
+  model.set('_subscribed_events', [])
+  model.set('_msg_outbox_ack', 1e6)
+  viewers.at(-1)?.setCustomData('x'.repeat(6e6))
+  listeners.change?.({ detail: { property: 'customData' } })
+  expect(model.get('custom_data')).toHaveLength(6e6)
+  expect(model.get('_msg_outbox')).toMatchObject([{ body: { kind: 'sync' } }])
+  const blockedId = model.send('serializeDocument')
+  await tick()
+  expect(responses.find((r) => r.req_id === blockedId)).toMatchObject({
+    ok: false,
+  })
+  model.set('_msg_outbox_ack', 2e6)
+  // A value Python already has takes none of the budget.
+  listeners.change?.({ detail: { property: 'customData' } })
+  const okId = model.send('serializeDocument')
+  await tick()
+  expect(responses.find((r) => r.req_id === okId)).toMatchObject({ ok: true })
 })
 
 // Review of #1105: the first attach was tried once, whatever happened to it.
 test('a failed first attach is tried again on the next view', async () => {
-  const fake = fakeModel()
-  await widget.initialize({ model: fake.model })
-  const render = () =>
-    widget.render({ model: fake.model, el: { appendChild() {} } })
-  attachFails = true
-  await expect(render()).rejects.toThrow('no GPU')
   const realSetTimeout = globalThis.setTimeout
-  g.setTimeout = (cb: () => void, ms = 0) => realSetTimeout(cb, ms / 1000)
-  const failedId = fake.model.send('__ready__')
-  g.setTimeout = realSetTimeout
-  await new Promise((r) => setTimeout(r, 30))
-  expect(fake.responses).toMatchObject([{ req_id: failedId, ok: false }])
-  attachFails = false
-  await render()
-  const id = fake.model.send('__ready__')
-  await tick()
-  expect(fake.responses.at(-1)).toMatchObject({ req_id: id, ok: true })
+  try {
+    const fake = fakeModel()
+    await widget.initialize({ model: fake.model })
+    const render = () =>
+      widget.render({ model: fake.model, el: { appendChild() {} } })
+    attachFails = true
+    await expect(render()).rejects.toThrow('no GPU')
+    g.setTimeout = (cb: () => void, ms = 0) => realSetTimeout(cb, ms / 1000)
+    const failedId = fake.model.send('__ready__')
+    g.setTimeout = realSetTimeout
+    await new Promise((r) => realSetTimeout(r, 30))
+    expect(fake.responses).toMatchObject([{ req_id: failedId, ok: false }])
+    attachFails = false
+    await render()
+    const id = fake.model.send('__ready__')
+    await tick()
+    expect(fake.responses.at(-1)).toMatchObject({ req_id: id, ok: true })
+  } finally {
+    g.setTimeout = realSetTimeout
+    attachFails = false
+  }
 })
 
 // Review of #1105: a closed viewer gives up its GPU context after a second.
@@ -347,12 +377,16 @@ test('a closed viewer answers awaited calls, keeps the rest, and retries a faile
     await sleep(30)
 
     // Python's set_opacity() is fire-and-forget: it waits for the next view.
+    const headId = model.send('getOpacity')
     model.send('setOpacity', [0, 0.5], false)
     const closedId = model.send('getOpacity')
     await sleep(20)
     expect(responses).toEqual([]) // the next cell may be about to show it
     await sleep(80)
-    expect(responses).toMatchObject([{ req_id: closedId, ok: false }])
+    expect(responses).toMatchObject([
+      { req_id: headId, ok: false },
+      { req_id: closedId, ok: false },
+    ])
     expect(responses[0].error).toContain('closed')
 
     rebuildFails = true
@@ -369,6 +403,7 @@ test('a closed viewer answers awaited calls, keeps the rest, and retries a faile
     expect(log).toEqual(['setOpacity'])
     // One reply each: the closed-viewer timer must not answer a second time.
     expect(responses).toMatchObject([
+      { req_id: headId, ok: false },
       { req_id: closedId, ok: false },
       { req_id: id, ok: true },
     ])

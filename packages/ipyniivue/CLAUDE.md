@@ -182,7 +182,7 @@ the trait channel is reliably delivered.
 
 Python's [widget.py](src/ipyniivue/widget.py) observes
 `_msg_outbox` and routes the body into `_dispatch_message`, which
-handles three kinds:
+handles four kinds:
 
 - `kind: "response"` — resolves a `Future` parked in `_pending` by
   `_request(...)`. Used by codegen-emitted async methods and
@@ -197,6 +197,8 @@ handles three kinds:
   rejects). Python prints `[ipyniivue] <source>: <message>` to
   stderr so the failure reason shows up in the kernel log instead
   of vanishing behind a blank canvas.
+- `kind: "sync"` — ignored; its `seq` lets Python acknowledge a mirrored
+  property sent without an event.
 
 `SKIP_EVENT_FORWARDING` in the JS template silences high-frequency
 internal events (`canvasResize`, `slicePointerMove`, `viewAttached`,
@@ -218,14 +220,16 @@ dtype}` instead of being truncated. Python's `_decode_js_value` in
 [widget.py](src/ipyniivue/widget.py) walks the response and turns
 those wrappers back into `bytes`, so paths like
 `await nv.serialize_document()` return real bytes rather than a
-truncated `null`. A reply that would take the outbox past 10 MB is sent
-as an error instead, and an event or a changed property that is too large
-is dropped with a console warning:
-Jupyter's server closes the kernel connection on a WebSocket message over
-10 MiB. A WebGL2 viewer closed for over a second frees its GPU context; an
-awaited command then gets an error after 5 seconds, as it does when the
-viewer could not start, and the others wait for the next view. The event sanitizer keeps the conservative caps
-because event traffic is much higher-volume than command responses.
+truncated `null`. The outbox and pending mirrored traits share a 10 MB budget until
+acknowledged: a reply that would exceed it is sent as an error instead,
+and an event or mirrored property that would exceed it is dropped with a
+console warning (Jupyter's server closes the kernel connection on a
+WebSocket message over 10 MiB). A WebGL2 viewer closed for over a second
+frees its GPU context; an awaited command then gets an error after 5
+seconds and drops its payload, as it does when the viewer could not
+start, and the others wait for the next view. The event sanitizer keeps
+the conservative caps because event traffic is much higher-volume than
+command responses.
 
 After every successful command, the JS shim runs
 `syncReadOnlyProperties()`: it walks `PROPS_RO`, compares the live
@@ -247,7 +251,8 @@ only reflecting the initial render seed.
   are seeded back into Python.
 - JS to Python: a NiiVue `change` event for an RW property (a document
   load, say) writes the getter's value into its trait, flushed by that
-  event's `sendToPython`. `state.fromViewer` stops the observer writing
+  event's `sendToPython`, or by a `sync` message if the event is not
+  sent. `state.fromViewer` stops the observer writing
   that copy back. A property NiiVue changes without a `change` event
   stays stale in Python.
 - RW trait sync calls `toJsonSafe(v, undefined, true)`: no array caps,

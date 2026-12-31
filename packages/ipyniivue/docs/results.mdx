@@ -62,7 +62,10 @@ task.result()
 
 Run that second cell on its own, after the first. When you run all cells in
 one go, it runs before the answer arrives and raises `InvalidStateError`.
-If NiiVue reports an error, `task.result()` raises `RuntimeError`.
+If NiiVue reports an error, `task.result()` raises `RuntimeError`. It also
+does so about 5 seconds after a request to a viewer that could not start, or
+that was closed and has released its graphics memory (WebGL2 only). Display
+the viewer again, then repeat the request.
 
 To use an answer as soon as it comes, for example from a button, put the
 steps in an async function and start that. The example notebooks do it this
@@ -106,8 +109,9 @@ task = asyncio.ensure_future(nv.serialize_document())
 Path("scene.nvd").write_bytes(task.result())
 ```
 
-Notebooks limit a message to 10 MB, so a document over about 7 MB raises an
-error here. Use `save_document` for those.
+Notebooks limit a message to 10 MB, shared by all answers still on their way,
+so a document over about 7 MB raises an error here. Use `save_document` for
+those.
 
 Keep your own data in the document with `custom_data`: any JSON value,
 saved with it and restored when it is loaded.

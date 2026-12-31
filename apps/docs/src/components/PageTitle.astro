@@ -12,6 +12,7 @@ const markdown = entry && guideMarkdown(entry, docsUrl(Astro.url))
 const isGallery = id === 'gallery' || id === 'notebooks'
 ---
 
+{id.startsWith('notebooks/') && <a class="back" href={withBase('notebooks/')}>Notebooks</a>}
 {
   isGallery ? (
     <div class="title-row">
@@ -63,6 +64,12 @@ const isGallery = id === 'gallery' || id === 'notebooks'
   #gallery-search:focus-visible {
     outline: 2px solid var(--sl-color-text-accent);
     outline-offset: 1px;
+  }
+
+  .back {
+    display: block;
+    margin-bottom: -0.75rem;
+    font-size: var(--sl-text-sm);
   }
 
   .actions {

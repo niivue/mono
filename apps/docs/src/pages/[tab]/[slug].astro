@@ -1,7 +1,7 @@
 ---
 import type { CollectionEntry } from 'astro:content'
 import { getCollection } from 'astro:content'
-import { Code, TabItem, Tabs } from '@astrojs/starlight/components'
+import { Code, LinkButton, TabItem, Tabs } from '@astrojs/starlight/components'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
 import { examplesBase, repoUrl, withBase } from '../../site'
 
@@ -34,45 +34,44 @@ const lang = (name: string) =>
     template: 'splash',
   }}
 >
-  <nav class="crumbs" aria-label="Breadcrumb">
-    {
-      notebook ? (
-        <a href={withBase('notebooks/')}>Notebooks</a>
-      ) : (
-        <>
+  {
+    notebook ? (
+      <div class="notebook not-content">
+        {example.image && <img src={withBase(example.image)} alt="" />}
+        <p>{example.summary}</p>
+        <div class="actions">
+          <LinkButton href={colab} target="_blank" rel="noopener noreferrer">
+            Open in Colab
+          </LinkButton>
+          <LinkButton href={source} variant="secondary" target="_blank" rel="noopener noreferrer">
+            View on GitHub
+          </LinkButton>
+        </div>
+      </div>
+    ) : (
+      <>
+        <nav class="crumbs" aria-label="Breadcrumb">
           <a href={withBase('gallery/')}>Gallery</a>
           <span aria-hidden="true">/</span>
           <span>{example.section}</span>
-        </>
-      )
-    }
-  </nav>
-  {example.summary && <p>{example.summary}</p>}
-  <div class="nv-viewer not-content">
-    <div class="nv-viewer-bar">
-      <span class="url">{example.page || example.source.split('/').pop()}</span>
-      {
-        notebook ? (
-          <a href={colab} target="_blank" rel="noopener noreferrer">Open in Colab</a>
-        ) : (
-          <a href={live} target="_blank" rel="noopener noreferrer">Open full page</a>
-        )
-      }
-      <a href={source} target="_blank" rel="noopener noreferrer">{notebook ? 'GitHub' : 'Source'}</a>
-    </div>
-    {
-      notebook ? (
-        example.image && <img src={withBase(example.image)} alt={`${example.title} in a notebook`} />
-      ) : (
-        <iframe
-          src={live}
-          title={example.title}
-          allow="fullscreen; clipboard-write"
-          loading="lazy"
-        />
-      )
-    }
-  </div>
+        </nav>
+        {example.summary && <p>{example.summary}</p>}
+        <div class="nv-viewer not-content">
+          <div class="nv-viewer-bar">
+            <span class="url">{example.page}</span>
+            <a href={live} target="_blank" rel="noopener noreferrer">Open full page</a>
+            <a href={source} target="_blank" rel="noopener noreferrer">Source</a>
+          </div>
+          <iframe
+            src={live}
+            title={example.title}
+            allow="fullscreen; clipboard-write"
+            loading="lazy"
+          />
+        </div>
+      </>
+    )
+  }
   <!-- Left out of search: the code would match nearly every query. -->
   <h2 data-pagefind-ignore>Code</h2>
   <div data-pagefind-ignore>
@@ -119,9 +118,50 @@ const lang = (name: string) =>
     color: #fff;
   }
 
-  img {
-    display: block;
-    margin: 0 auto;
+  /* The gallery card's thumbnail: small, so it does not pass for a live viewer. */
+  .notebook {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    gap: 1rem 1.5rem;
+  }
+
+  .notebook img {
+    grid-row: 1 / 3;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: var(--nv-radius);
+  }
+
+  .notebook p {
+    max-width: 65ch;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+  }
+
+  .actions :global(.sl-link-button) {
+    margin: 0;
+  }
+
+  @media (max-width: 50em) {
+    .notebook {
+      grid-template-columns: 7rem minmax(0, 1fr);
+      gap: 1rem;
+    }
+
+    .notebook img {
+      grid-row: auto;
+    }
+
+    .actions {
+      grid-column: 1 / -1;
+    }
   }
 
   iframe {

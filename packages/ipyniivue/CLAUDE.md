@@ -136,10 +136,12 @@ sequence numbers after `initialize`.
 Ordinary commands ship as plain JSON bodies. Buffer-carrying commands
 (`add_volume_from_path`, `add_volume_from_bytes`,
 `add_volume_from_array`, `add_mesh_from_path`, `add_mesh_from_bytes`)
-put their payload in a `_bytes` field on the same body. ipywidgets moves
-`bytes` nested in a synced trait as a binary buffer, so JS reads a
-`DataView` there: one cold-start-safe channel for everything, with no
-base64 and no `wait_ready` ping-pong.
+put their payload in a synced `Bytes` trait of its own (`_slot_1`, ...)
+and name it in the body's `_slot`. ipywidgets sends it as a binary
+buffer, so JS reads a `DataView`: cold-start safe, with no base64 and no
+`wait_ready` ping-pong. Keep payloads out of `_msg_inbox`: every command
+resends the whole unacknowledged inbox, and no ack arrives while a cell
+runs.
 
 The browser keeps a per-widget command queue. Each command awaits
 the canvas mount promise before touching NiiVue, and async NiiVue
@@ -148,9 +150,9 @@ later `saveBitmap` runs only after the load completes.
 
 A synced `_msg_inbox_ack` Int trait pairs with `_msg_inbox`: JS
 bumps it to the highest seq it has drained, and Python observes it
-to prune `_msg_inbox` items with `seq <= ack`. Without this trim,
-buffer payloads stayed pinned in trait state until kernel
-restart (as base64, five 50 MB loads accumulated ~670 MB).
+to prune `_msg_inbox` items with `seq <= ack` and to empty their slots
+for reuse. Without this trim, payloads would stay in trait state until
+the kernel restarts.
 
 #### Optional arguments: omitted vs explicit `None`
 
@@ -172,7 +174,8 @@ Use the synced `_msg_outbox` List traitlet, **not** `model.send`. Items stay
 in it until Python raises `_msg_outbox_ack`, because a frontend (Colab with a
 busy kernel, for one) can merge several state updates into the last. Colab
 also drops whatever a background task sends after its cell ends, so there the
-browser polls each second and Python resends `_msg_inbox` from the handler.
+browser polls each second and Python resends `_msg_inbox` and its slots from
+the handler.
 When this was found (Python 3.13, JupyterLab 4.4.x, ipywidgets 8.1.x,
 anywidget 0.9.x) raw `model.send` from JS succeeded JS-side but
 vanished before reaching Python's `on_msg`. State-update sync via
@@ -302,7 +305,7 @@ flags, a hardware adapter, or platform-specific configuration.
   canvas mount promise. This applies to buffer-carrying loads too
   (`add_volume_from_path`, `add_volume_from_bytes`,
   `add_volume_from_array`, and the mesh equivalents) — they ride the
-  same synced `_msg_inbox` channel as URL loads and do not need a
+  same synced `_msg_inbox` queue as URL loads and do not need a
   `wait_ready` round-trip. `wait_ready` is fine as a mount
   confirmation for code that genuinely needs it. When a
   fire-and-forget buffer load fails (bad bytes, unsupported format,

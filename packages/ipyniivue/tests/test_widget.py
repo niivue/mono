@@ -117,10 +117,28 @@ def test_outbox_delivers_each_message_once() -> None:
 
 def test_colab_poll_resends_unseen_commands_once(monkeypatch: pytest.MonkeyPatch) -> None:
     nv = NiiVue()
-    nv.draw_undo()
-    sent: list[str] = []
+    nv.add_volume_from_bytes("a.nii", b"abc")
+    sent: list[list[str]] = []
     monkeypatch.setattr(nv, "send_state", sent.append)
     seq = nv._msg_inbox[-1]["seq"]
     for seen in (seq, seq - 1, seq - 1):
         nv._handle_custom_msg({"inbox_seen": seen}, [])
-    assert sent == ["_msg_inbox"]
+    assert sent == [["_msg_inbox", "_slot_1"]]
+
+
+def test_file_bytes_are_sent_once_then_released(monkeypatch: pytest.MonkeyPatch) -> None:
+    nv = NiiVue()
+    sent: list[bytes] = []
+    monkeypatch.setattr(nv, "_send", lambda _msg, buffers=None: sent.extend(filter(None, buffers or [])))
+    nv.add_volume_from_bytes("a.nii", b"first")
+    nv.add_mesh_from_bytes("b.mz3", b"second")
+    nv.draw_undo()  # unacknowledged, so the inbox travels again
+    assert sent == [b"first", b"second"]
+
+    slots = [item["body"]["_slot"] for item in nv._msg_inbox[:2]]
+    nv._msg_inbox_ack = 1
+    assert [getattr(nv, slot) for slot in slots] == [b"", b"second"]
+    assert nv.traits()[slots[0]].default_value == b""
+    nv.add_volume_from_bytes("c.nii", b"third")
+    assert nv._msg_inbox[-1]["body"]["_slot"] == slots[0]
+    assert getattr(nv, slots[0]) == b"third"

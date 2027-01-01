@@ -14,7 +14,7 @@ const bytes = new DataView(await file.arrayBuffer())
 async function viewer(id, height) {
   const values = {
     _anywidget_id: 'ipyniivue.widget.NiiVue', _viewer_id: id, height,
-    backend: 'webgl2', _subscribed_events: [], _msg_inbox: [],
+    backend: 'webgl2', _subscribed_events: [], _msg_inbox: [], _slot_1: bytes,
   }
   const handlers = {}
   const waiting = {}
@@ -37,7 +37,7 @@ async function viewer(id, height) {
   await widget.initialize({ model })
   const show = (at = id) => widget.render({ model, el: document.getElementById(at) })
   const hide = await show()
-  const loaded = await call('__add_volume_from_bytes', [file.name, {}], { _bytes: bytes })
+  const loaded = await call('__add_volume_from_bytes', [file.name, {}], { _slot: '_slot_1' })
   if (!loaded.ok) throw new Error(loaded.error)
   return { call, show, hide }
 }

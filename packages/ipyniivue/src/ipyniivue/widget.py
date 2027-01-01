@@ -74,6 +74,9 @@ class NiiVue(_GeneratedNiiVue):
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._req_counter = itertools.count(1)
         self._inbox_counter = itertools.count(1)
+        # Byte slots (see _send_with_buffer) free for reuse, and how many exist.
+        self._free_slots: list[str] = []
+        self._slot_count = 0
         # JS-to-Python: state-update channel via `_msg_outbox`. See the trait's
         # docstring in _generated.py. We use a closure (not a bound method)
         # because some traitlets setups have flaky observer-registration
@@ -98,7 +101,8 @@ class NiiVue(_GeneratedNiiVue):
             last = self._msg_inbox[-1]["seq"] if self._msg_inbox else 0
             if isinstance(content, dict) and last > max(content.get("inbox_seen", last), resent):
                 resent = last
-                self.send_state("_msg_inbox")
+                slots = [i["body"]["_slot"] for i in self._msg_inbox if "_slot" in i["body"]]
+                self.send_state(["_msg_inbox", *slots])
 
         self.on_msg(_poll_handler)
 
@@ -121,6 +125,11 @@ class NiiVue(_GeneratedNiiVue):
             ]
             if len(pruned) != len(current):
                 self._msg_inbox = pruned
+                for item in current:
+                    slot = item["body"].get("_slot")
+                    if slot and item["seq"] <= ack:
+                        setattr(self, slot, b"")
+                        self._free_slots.append(slot)
 
         self._ack_handler = _ack_handler  # strong ref
         self.observe(_ack_handler, names=["_msg_inbox_ack"])
@@ -129,8 +138,8 @@ class NiiVue(_GeneratedNiiVue):
         """Send a widget command through the synced inbox.
 
         Every Python-to-JS command rides ``_msg_inbox``: ordinary commands
-        as JSON, buffer-carrying commands with the payload in a ``_bytes``
-        field on the same body (see :meth:`_send_with_buffer`).
+        as JSON, buffer-carrying commands with the name of the trait that
+        holds the payload (see :meth:`_send_with_buffer`).
         ipywidgets custom messages are dropped if Python sends them before
         the browser view has registered its handler — and demos call
         methods immediately after ``display(nv)`` — so the synced trait is
@@ -143,7 +152,7 @@ class NiiVue(_GeneratedNiiVue):
             If a command-shaped ``content`` is passed together with
             ``buffers``. The inbox channel cannot carry side-channel
             buffers; binary payloads must use :meth:`_send_with_buffer`,
-            which puts them in the same body.
+            which gives them a trait of their own.
         """
         if isinstance(content, dict) and isinstance(content.get("cmd"), str):
             if buffers:
@@ -296,10 +305,10 @@ class NiiVue(_GeneratedNiiVue):
     # for gzipped NIfTI, ``.mz3`` for niivue's mesh format). Wrapping
     # into a JS ``File`` happens on the JS side.
     #
-    # The bytes ride the ``_msg_inbox`` synced trait alongside the command
-    # (see :meth:`_send_with_buffer`). This reuses the cold-start-safe
-    # inbox channel that ordinary commands already use, so callers do not
-    # need to ``await wait_ready()``. For very large volumes, prefer URL
+    # The bytes ride a synced trait of their own, named by the command (see
+    # :meth:`_send_with_buffer`). That is as cold-start safe as the inbox
+    # that carries ordinary commands, so callers do not need to
+    # ``await wait_ready()``. For very large volumes, prefer URL
     # ingress so the browser fetches directly.
 
     def add_volume_from_path(
@@ -477,15 +486,25 @@ class NiiVue(_GeneratedNiiVue):
         args: list[Any],
         buffer: bytes,
     ) -> None:
-        """Send a buffer-carrying command through the synced inbox.
+        """Send a command whose payload travels in a synced trait, its slot.
 
-        ipywidgets moves ``bytes`` nested in a synced trait as a binary
-        buffer, which JS receives as a ``DataView``: no base64, and safe to
-        send before the view exists. Raw ``model.send(buffers=[...])`` is
-        not: it is dropped until the view has registered its handler.
+        ipywidgets sends a ``bytes`` trait as a binary buffer, which JS
+        receives as a ``DataView``: no base64, and safe to send before the
+        view exists. Raw ``model.send(buffers=[...])`` is not: it is dropped
+        until the view has registered its handler. The bytes stay out of the
+        inbox because each command sends the whole inbox again until JS
+        acknowledges it, which it cannot do while a cell runs.
         """
+        if self._free_slots:
+            slot = self._free_slots.pop()
+        else:
+            self._slot_count += 1
+            slot = f"_slot_{self._slot_count}"
+            # Created empty: a trait keeps its default for good.
+            self.add_traits(**{slot: traitlets.Bytes().tag(sync=True)})
         # bytes() snapshots a mutable buffer; it does not copy `bytes`.
-        self.send({"cmd": cmd, "args": args, "_bytes": bytes(buffer)})
+        setattr(self, slot, bytes(buffer))
+        self.send({"cmd": cmd, "args": args, "_slot": slot})
 
     def download_bitmap(
         self,

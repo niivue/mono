@@ -42,6 +42,8 @@ export interface LabelTable {
 /** A volume as `View.loadVolumes` and `View.addVolume` take it: NiiVue's `ImageFromUrlOptions`, in part. */
 export interface VolumeToLoad {
   limitFrames4D?: number
+  isLazy4D?: boolean
+  urlIndex?: string | File
   /** An address, or a `File` such as the TIFF and OME-Zarr loaders build. */
   url: string | File
   name?: string

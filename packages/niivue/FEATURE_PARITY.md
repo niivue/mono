@@ -37,6 +37,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | DICOM loading | ✅ | Convert in the browser with `@niivue/dcm2niix` (WASM), then load the NIfTI |
 | `loadDeferred4DVolumes()` | ✅ | |
 | Partial 4D load (`limitFrames4D` option) | ✅ | NIfTI, MGH/MGZ and AFNI stream the header and first N frames from one read (`DecompressionStream` for gzip, `Blob.slice` for a local file). Without a limit, loads every frame, or those that fit in 1.9 GB when the browser cannot allocate them all. |
+| 4D frames on demand (`isLazy4D`, `urlIndex` options) | ✅ | New. NIfTI, gzipped or not: reads each frame with Range requests when `setFrame4D` shows it |
 | Request `headers` option | ✅ | `fetchImpl` on the volume options: a `fetch` replacement run on the page |
 | `getZarrVolume()` / Zarr format | ✅ | `@niivue/nv-ext-tile/zarr`: OME-Zarr multiscale stores via `loadOmeZarrVolumes` / `fetchOmeZarr` (whole level) and `streamOmeZarr` / `fetchOmeZarrChunkedSource` (streamed chunks); see `packages/nv-ext-tile/notes/ome-zarr-format.md` |
 | `NVImage` static loaders (`loadFromUrl/File/Base64`) | ✅ | Through the controller: `loadVolumes`/`addVolume` take a URL or `File` (`loadFiles` for dropped files). `NVImage` is plain data, not a class |

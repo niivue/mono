@@ -34,6 +34,7 @@ that `setVolume` takes later, so you load and adjust with one vocabulary:
 | `isColorbarVisible` | Whether this volume gets a colorbar |
 | `urlImageData` | The data file for formats with a separate header, such as NIfTI `.hdr`/`.img` or AFNI `.HEAD`/`.BRIK` |
 | `limitFrames4D` | Load only the first N frames of a 4D series |
+| `isLazy4D`, `urlIndex` | Fetch each frame of a 4D NIfTI series when it is shown. See [Large data](#large-data) |
 | `fetchImpl` | A `fetch` replacement for the image and its data file. See [Requests with credentials](#requests-with-credentials) |
 
 You do not have to wait for `attachToCanvas` before loading: whichever
@@ -161,13 +162,16 @@ await nv.loadVolumes([
   {
     url: 'https://pacs.example/scan.nii.gz',
     fetchImpl: (url, init) =>
-      fetch(url, { ...init, headers: { Authorization: token } }),
+      fetch(url, {
+        ...init,
+        headers: { ...init?.headers, Authorization: token },
+      }),
   },
 ])
 ```
 
-Decoding stays in the worker. The whole file is downloaded, even with
-`limitFrames4D`.
+Decoding stays in the worker, and the whole file is downloaded, even with
+`limitFrames4D`. With `isLazy4D` neither applies.
 
 For the links in a document, `resolveUrl` returns another URL, a `File`, or
 `null` to skip the item, or a promise of one. An item loaded from a `File`
@@ -198,6 +202,34 @@ with a known size (a local file, or a `Content-Length`); otherwise it
 downloads whole, as a NIfTI `.hdr`/`.img` pair or a CIFTI file always does.
 Click the graph's ellipsis to fetch the full series. See
 [Timeseries](/gallery/vox-4d/).
+
+`isLazy4D` shows the first frame of a 4D NIfTI file, and fetches each other
+frame when `setFrame4D` shows it, so a series can be larger than memory. This
+works with any server that accepts range requests, such as
+[OpenNeuro](https://openneuro.org)'s:
+
+```js
+await nv.loadVolumes([{ url: 'bold.nii.gz', isLazy4D: true }])
+await nv.setFrame4D(nv.volumes[0].id, 300)
+```
+
+A gzip file must be read from its start the first time, so the first jump to a
+late frame downloads everything before it. Later jumps do not. To avoid the
+first too, give an index as `urlIndex: 'bold.nii.gzidx'`. Make one with the
+Python package [indexed_gzip](https://github.com/pauldmccarthy/indexed_gzip),
+or compress the image with [pingz](https://github.com/rordenlab/pingz)` --index`:
+
+```python
+import indexed_gzip
+
+with indexed_gzip.IndexedGzipFile("bold.nii.gz", spacing=2**21) as image:
+    image.build_full_index()
+    image.export_index("bold.nii.gzidx")
+```
+
+Only one frame is in memory, so there is no graph over time. A page whose
+content security policy lacks `'wasm-unsafe-eval'` loads gzip files whole. See
+[4D on demand](/gallery/vox-4d-lazy/).
 
 OME-Zarr stores load one pyramid level at a time. `loadOmeZarrVolumes`
 (from `@niivue/nv-ext-tile/zarr`) returns ordinary volume options for `loadVolumes`:

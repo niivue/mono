@@ -118,7 +118,7 @@ the plane by drag, wheel or pinch.
 | `modulateAlpha` | `modulateAlpha` | unchanged |
 | `frame4D` | `frame4D` | unchanged |
 | `limitFrames4D` | `limitFrames4D` | unchanged |
-| `headers` | `fetchImpl` | `fetchImpl: (url, init) => fetch(url, { ...init, headers })` |
+| `headers` | `fetchImpl` | `fetchImpl: (url, init) => fetch(url, { ...init, headers: { ...init?.headers, ...headers } })` |
 | (new) | `isOrientationUnknown` | set for pictures, TIFFs, Analyze pairs and NIfTIs with both transform codes 0: no orientation letters, compass or cube |
 
 ## Per-Mesh Properties (NVMesh)

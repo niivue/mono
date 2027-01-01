@@ -1938,12 +1938,28 @@ export type ImageFromUrlOptions = {
    */
   limitFrames4D?: number
   /**
+   * Show the first frame of a 4D NIfTI file and fetch the others when
+   * `setFrame4D` asks for them, so a series can be larger than memory. It has a
+   * `frameSource`, so there is no graph over time, and a document saves only
+   * the frame shown. From a URL this uses HTTP Range requests. A gzip file is
+   * read up to the furthest frame shown so far, unless `urlIndex` is given.
+   * Other images load whole, as do 64-bit integers. Takes precedence over
+   * `limitFrames4D`. Default: false.
+   */
+  isLazy4D?: boolean
+  /**
+   * With `isLazy4D`: the `.gzidx` index of a gzip file, from `pingz --index` or
+   * the Python package indexed_gzip, to go straight to any frame.
+   */
+  urlIndex?: string | File
+  /**
    * Fetches `url` and `urlImageData` in place of the load worker, for a host
    * that must add credentials or whose workers cannot reach the network. It
-   * runs on the main thread (pass the page's `fetch` for just that); decoding
-   * stays in the worker. The whole file is downloaded, even with
-   * `limitFrames4D`. Not saved in a document. `loadImage` and `addImage` take
-   * it for volumes only.
+   * runs on the main thread (pass the page's `fetch` for just that). Decoding
+   * stays in the worker, and the whole file is downloaded, even with
+   * `limitFrames4D`; with `isLazy4D` neither applies, and it must pass on the
+   * headers it is given. Not saved in a document. `loadImage` and `addImage`
+   * take it for volumes only.
    */
   fetchImpl?: typeof fetch
   /** Volume opacity 0-1 (default: 1) */
@@ -2090,7 +2106,13 @@ export type MeshFromUrlOptions = {
  */
 export type VolumeUpdate = Omit<
   ImageFromUrlOptions,
-  'url' | 'urlImageData' | 'limitFrames4D' | 'fetchImpl' | 'frameSource'
+  | 'url'
+  | 'urlImageData'
+  | 'limitFrames4D'
+  | 'isLazy4D'
+  | 'urlIndex'
+  | 'fetchImpl'
+  | 'frameSource'
 > & {
   /** Set the current 4D frame index (0-based, clamped to valid range) */
   frame4D?: number

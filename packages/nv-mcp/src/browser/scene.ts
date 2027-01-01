@@ -576,10 +576,19 @@ export function coreHandlers(host: NiiVueHost): Handlers {
       // own table (FreeSurfer's for an aseg).
       const colormap = text(params, 'colormap')
       const limitFrames4D = integer(params, 'limit_frames_4d', 1)
+      const isLazy4D = flag(params, 'lazy_4d')
+      const urlIndex = text(params, 'index_url')
       const mni = flag(params, 'mni') ?? looksMni(name)
       try {
         await view.loadVolumes([
-          { url, name, ...(colormap && { colormap }), limitFrames4D },
+          {
+            url,
+            name,
+            ...(colormap && { colormap }),
+            limitFrames4D,
+            isLazy4D,
+            urlIndex,
+          },
         ])
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error)

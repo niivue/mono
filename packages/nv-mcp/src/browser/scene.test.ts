@@ -1878,16 +1878,24 @@ describe('load_ome_zarr', () => {
 })
 
 describe('load_volume', () => {
-  it('forwards the filename and 4D preview limit', async () => {
+  it('forwards the filename and 4D options', async () => {
     const view = fakeView()
     const url = 'https://x/objects/abc'
     await coreHandlers(host(view)).load_volume({
       url,
       name: 'bold.nii',
       limit_frames_4d: 5,
+      lazy_4d: true,
+      index_url: 'https://x/objects/idx',
     })
     expect(view.loadVolumes).toHaveBeenCalledWith([
-      { url, name: 'bold.nii', limitFrames4D: 5 },
+      {
+        url,
+        name: 'bold.nii',
+        limitFrames4D: 5,
+        isLazy4D: true,
+        urlIndex: 'https://x/objects/idx',
+      },
     ])
   })
 

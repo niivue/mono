@@ -131,7 +131,7 @@ class _GeneratedNiiVue(anywidget.AnyWidget):
     # Highest seq from `_msg_inbox` that JS has fully drained. JS sets
     # this after each inbox-processing pass; Python observes it and
     # prunes acknowledged items so a session's worth of buffer payloads
-    # does not pin base64 strings in trait state forever.
+    # does not stay in trait state forever.
     _msg_inbox_ack = traitlets.Int(0).tag(sync=True)
 
     # JS-to-Python messages, as {seq, body} items: `model.send()` from JS

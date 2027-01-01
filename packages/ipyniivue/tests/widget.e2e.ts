@@ -10,7 +10,7 @@ const page_ = `<!doctype html><div id="a"></div><div id="b"></div><div id="a2"><
 <script type="module">
 import widget from '/widget.js'
 const file = (${syntheticVolume})()
-const base64 = new Uint8Array(await file.arrayBuffer()).toBase64()
+const bytes = new DataView(await file.arrayBuffer())
 async function viewer(id, height) {
   const values = {
     _anywidget_id: 'ipyniivue.widget.NiiVue', _viewer_id: id, height,
@@ -37,7 +37,7 @@ async function viewer(id, height) {
   await widget.initialize({ model })
   const show = (at = id) => widget.render({ model, el: document.getElementById(at) })
   const hide = await show()
-  const loaded = await call('__add_volume_from_bytes', [file.name, {}], { _b64: base64 })
+  const loaded = await call('__add_volume_from_bytes', [file.name, {}], { _bytes: bytes })
   if (!loaded.ok) throw new Error(loaded.error)
   return { call, show, hide }
 }

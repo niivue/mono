@@ -103,7 +103,7 @@ class NiiVue(_GeneratedNiiVue):
         self.on_msg(_poll_handler)
 
         # Inbox pruning: JS bumps `_msg_inbox_ack` after each drain pass;
-        # we trim acknowledged items so a session's worth of base64
+        # we trim acknowledged items so a session's worth of
         # payloads from add_volume_from_bytes etc. doesn't pin memory in
         # trait state. The JS side dedupes by `state.lastInboxSeq` so the
         # trim-induced trait change is a no-op there.
@@ -129,8 +129,8 @@ class NiiVue(_GeneratedNiiVue):
         """Send a widget command through the synced inbox.
 
         Every Python-to-JS command rides ``_msg_inbox``: ordinary commands
-        as JSON, buffer-carrying commands with the payload base64-encoded
-        in a ``_b64`` field on the same body (see :meth:`_send_with_buffer`).
+        as JSON, buffer-carrying commands with the payload in a ``_bytes``
+        field on the same body (see :meth:`_send_with_buffer`).
         ipywidgets custom messages are dropped if Python sends them before
         the browser view has registered its handler — and demos call
         methods immediately after ``display(nv)`` — so the synced trait is
@@ -143,14 +143,13 @@ class NiiVue(_GeneratedNiiVue):
             If a command-shaped ``content`` is passed together with
             ``buffers``. The inbox channel cannot carry side-channel
             buffers; binary payloads must use :meth:`_send_with_buffer`,
-            which inlines them as base64 in the same body.
+            which puts them in the same body.
         """
         if isinstance(content, dict) and isinstance(content.get("cmd"), str):
             if buffers:
                 msg = (
                     "send() received buffers for an inbox command. "
-                    "Inline binary payloads via _send_with_buffer (which "
-                    "base64-encodes into the inbox body) instead."
+                    "Send binary payloads via _send_with_buffer instead."
                 )
                 raise ValueError(msg)
             self._msg_inbox = [
@@ -297,12 +296,10 @@ class NiiVue(_GeneratedNiiVue):
     # for gzipped NIfTI, ``.mz3`` for niivue's mesh format). Wrapping
     # into a JS ``File`` happens on the JS side.
     #
-    # The bytes ride the ``_msg_inbox`` synced trait as a base64 string
-    # alongside the command (see :meth:`_send_with_buffer`). This reuses
-    # the cold-start-safe inbox channel that ordinary commands already
-    # use, so callers do not need to ``await wait_ready()``. The 33%
-    # base64 overhead is negligible at the file sizes typical of
-    # interactive notebook use; for very large volumes, prefer URL
+    # The bytes ride the ``_msg_inbox`` synced trait alongside the command
+    # (see :meth:`_send_with_buffer`). This reuses the cold-start-safe
+    # inbox channel that ordinary commands already use, so callers do not
+    # need to ``await wait_ready()``. For very large volumes, prefer URL
     # ingress so the browser fetches directly.
 
     def add_volume_from_path(
@@ -482,24 +479,12 @@ class NiiVue(_GeneratedNiiVue):
     ) -> None:
         """Send a buffer-carrying command through the synced inbox.
 
-        Inlines the buffer as base64 in the message body so it can
-        ride the same ``_msg_inbox`` trait that ordinary commands use.
-        The JS-side inbox handler decodes ``_b64`` back to a
-        ``Uint8Array`` and passes it through the existing buffer-aware
-        command handlers (``__add_volume_from_bytes``,
-        ``__add_mesh_from_bytes``).
-
-        Why not raw ``model.send(buffers=[...])``? Raw send is dropped
-        when Python sends it before the JS view has registered its
-        ``msg:custom`` handler — the same cold-start race that forced
-        ``_msg_inbox`` for ordinary commands. The earlier workaround
-        of ``await wait_ready()`` before raw send turned out to time
-        out in practice (the ping-pong response sometimes never
-        reaches Python in JupyterLab + anywidget 0.9.x), leaving the
-        user with a blank canvas. Inlining base64 sidesteps both.
+        ipywidgets moves ``bytes`` nested in a synced trait as a binary
+        buffer, which JS receives as a ``DataView``: no base64, and safe to
+        send before the view exists. Raw ``model.send(buffers=[...])`` is
+        not: it is dropped until the view has registered its handler.
         """
-        b64 = base64.b64encode(buffer).decode("ascii")
-        self.send({"cmd": cmd, "args": args, "_b64": b64})
+        self.send({"cmd": cmd, "args": args, "_bytes": buffer})
 
     def download_bitmap(
         self,

@@ -939,7 +939,7 @@ function emitPython(api: ApiDescriptor): string {
   lines.push(
     "    # prunes acknowledged items so a session's worth of buffer payloads",
   )
-  lines.push('    # does not pin base64 strings in trait state forever.')
+  lines.push('    # does not stay in trait state forever.')
   lines.push('    _msg_inbox_ack = traitlets.Int(0).tag(sync=True)')
   lines.push('')
   lines.push(`    # JS-to-Python messages, as {seq, body} items: \`model.send()\` from JS
@@ -1548,7 +1548,7 @@ function emitJs(api: ApiDescriptor): string {
   // again. The delay is for a cell that sends a command, then shows it.
   state.failIfClosed = (req) => setTimeout(() => {
     if (!(state.released || state.attachFailed) || !state.awaited.delete(req)) return
-    req.msg = req.buffers = null
+    req.msg = null
     const error = "the viewer is closed or could not start; display it again first"
     sendToPython({ kind: "response", req_id: req.reqId, ok: false, error })
   }, 5000)
@@ -1593,15 +1593,11 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '  // touching `state.nv`; `__ready__` is the synthetic command behind',
   )
-  lines.push('  // `nv.wait_ready()`. The `buffers` argument carries binary')
-  lines.push('  // payloads (raw NIfTI/mesh bytes from add_volume_from_bytes /')
-  lines.push(
-    '  // add_mesh_from_bytes), supplied by `decodeInboxBuffer` when the',
-  )
-  lines.push('  // inbox body has a base64 `_b64` field.')
+  lines.push('  // `nv.wait_ready()`. `msg._bytes` carries the file bytes of')
+  lines.push('  // add_volume_from_bytes / add_mesh_from_bytes.')
   lines.push('  const runCommand = async (req) => {')
   lines.push('    await state.mountedPromise')
-  lines.push('    const { msg, buffers, reqId } = req')
+  lines.push('    const { msg, reqId } = req')
   lines.push('    // failIfClosed answered it.')
   lines.push('    if (reqId !== null && !state.awaited.delete(req)) return')
   lines.push('    if (!msg || typeof msg !== "object") return')
@@ -1710,10 +1706,10 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      return')
   lines.push('    }')
   // Binary buffer ingress: Python ships raw file bytes (NIfTI, MGZ,
-  // mesh format, etc.) inlined as base64 in the inbox body, decoded by
-  // `decodeInboxBuffer` into `buffers[0]` here. The JS handler wraps the
-  // buffer into a File and hands it to NiiVue's standard URL/File loader
-  // path, which dispatches by filename extension.
+  // mesh format, etc.) in the inbox body; ipywidgets moves them as a binary
+  // buffer and JS sees a DataView. The JS handler wraps it into a File and
+  // hands it to NiiVue's standard URL/File loader path, which dispatches by
+  // filename extension.
   lines.push(
     "    // Buffer ingress: wrap bytes into a File and dispatch via NiiVue's",
   )
@@ -1731,7 +1727,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      const name = args[0] || bytesLoader[0]')
   lines.push('      const options = args[1] || {}')
   lines.push('      try {')
-  lines.push('        if (!buffers || !buffers[0]) {')
+  lines.push('        if (!msg._bytes) {')
   lines.push(
     '          const errMsg = "no buffer attached to " + msg.cmd.slice(2)',
   )
@@ -1742,10 +1738,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('          if (reqId !== null) respond(false, errMsg)')
   lines.push('          return')
   lines.push('        }')
-  lines.push(
-    '        // buffers[0] is a Uint8Array from decodeInboxBuffer; File copies only the view.',
-  )
-  lines.push('        const file = new File([buffers[0]], name)')
+  lines.push('        const file = new File([msg._bytes], name)')
   lines.push(
     '        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])',
   )
@@ -1870,8 +1863,8 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      fail(err)')
   lines.push('    }')
   lines.push('  }')
-  lines.push('  const cmdHandler = (msg, buffers) => {')
-  lines.push('    const req = { msg, buffers, reqId: msg?.req_id ?? null }')
+  lines.push('  const cmdHandler = (msg) => {')
+  lines.push('    const req = { msg, reqId: msg?.req_id ?? null }')
   lines.push('    if (req.reqId !== null) {')
   lines.push('      state.awaited.add(req)')
   lines.push(
@@ -1884,41 +1877,6 @@ function emitJs(api: ApiDescriptor): string {
   lines.push("        console.error('ipyniivue: command queue error:', err)")
   lines.push('      })')
   lines.push('  }')
-  lines.push('  // Decode an inline base64 buffer attached to a command body.')
-  lines.push(
-    '  // Buffer-carrying commands (add_volume_from_bytes, etc.) inline',
-  )
-  lines.push(
-    '  // their payload as `_b64` so they can ride the synced _msg_inbox',
-  )
-  lines.push('  // channel like every other command, instead of raw model.send')
-  lines.push('  // with the buffers= argument. Raw send is unreliable in our')
-  lines.push('  // anywidget setup and required a wait_ready() ping-pong that')
-  lines.push('  // could time out before the response made it back to Python.')
-  lines.push('  const decodeInboxBuffer = (body) => {')
-  lines.push('    if (!body || typeof body._b64 !== "string") return undefined')
-  lines.push('    try {')
-  lines.push('      const bin = atob(body._b64)')
-  lines.push('      const out = new Uint8Array(bin.length)')
-  lines.push(
-    '      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)',
-  )
-  lines.push('      return [out]')
-  lines.push('    } catch (err) {')
-  lines.push(
-    '      // Malformed base64 must not abandon the rest of the inbox batch.',
-  )
-  lines.push(
-    '      // Surface to Python and let the downstream handler see no buffer.',
-  )
-  lines.push('      const msg = "malformed _b64 buffer: " + String(err)')
-  lines.push('      console.error("ipyniivue:", msg)')
-  lines.push(
-    '      sendToPython({ kind: "error", source: body && body.cmd, message: msg })',
-  )
-  lines.push('      return undefined')
-  lines.push('    }')
-  lines.push('  }')
   lines.push('  const inboxHandler = () => {')
   lines.push('    const inbox = model.get("_msg_inbox")')
   lines.push('    if (!Array.isArray(inbox)) return')
@@ -1929,11 +1887,11 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      if (seq === null || seq <= state.lastInboxSeq) continue')
   lines.push('      state.lastInboxSeq = seq')
-  lines.push('      cmdHandler(item.body, decodeInboxBuffer(item.body))')
+  lines.push('      cmdHandler(item.body)')
   lines.push('      if (seq > highest) highest = seq')
   lines.push('    }')
   lines.push(
-    '    // Ack drained items so Python can prune base64 payloads from',
+    '    // Ack drained items so Python can prune binary payloads from',
   )
   lines.push(
     '    // _msg_inbox state. The ack reflects items received and queued',

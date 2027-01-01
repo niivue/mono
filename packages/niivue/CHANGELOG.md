@@ -1,3 +1,14 @@
+## 1.0.0-rc.378 (2027-01-01)
+
+### Features
+
+- **ipyniivue:** scene memory, HTML export and array meshes; version 3.0.0rc6 ([#1118](https://github.com/niivue/mono/pull/1118))
+
+### Thank You
+
+- Chris Rorden
+- Claude Opus 5.6
+
 ## 1.0.0-rc.377 (2026-12-31)
 
 ### Features

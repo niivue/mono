@@ -45,8 +45,10 @@ viewers inside large analysis suites and data platforms.
 - [FSL Clinical](https://fslclinical.com/) brain imaging reports
 - [Galaxy](https://github.com/galaxyproject/galaxy) web platform for research that embeds [NiiVue](https://github.com/galaxyproject/galaxy/pull/19995)
 - [huggingface](https://github.com/huggingface/datasets/pull/7885) dataset previews with NiiVue
+- [InBrowser.App NIfTI Viewer](https://inbrowser.app/tools/nifti-viewer/) browser-based NIfTI viewing with linked slices and image metadata ([source](https://github.com/InBrowserApp/InBrowserApp/tree/main/tools/nifti-viewer))
 - [The Insight Journal](https://insight-journal.org/) interactive illustrations embedded in articles
 - [ipyniivue](https://niivue.com/docs/packages/ipyniivue/) NiiVue for Jupyter notebooks, including [py.cafe](https://py.cafe/kolibril13/niivue-neuroimaging-with-python)
+- [ITKElastix](https://github.com/InsightSoftwareConsortium/ITKElastix) browser-based image registration demo with NiiVue views of fixed, moving and registered images
 - [JetBrains NiiVue viewer](https://plugins.jetbrains.com/plugin/32824-niivue-viewer) plugin for IntelliJ IDEs ([source](https://github.com/felixstieglitz/niivue-jetbrains))
 - [JHUdemo](https://josephreggy23-coder.github.io/JHUdemo/) CT scan and per-voxel segmentation viewer for JHU BodyMaps ([source](https://github.com/josephreggy23-coder/JHUdemo))
 - [LAMBADA (OpenBrainAtlas)](https://lambada.icm-institute.org/) [atlas](https://lambada.icm-institute.org/atlases/5) of the developing postnatal mouse brain from the Paris Brain Institute
@@ -55,6 +57,7 @@ viewers inside large analysis suites and data platforms.
 - [MedAnvil](https://github.com/aws-samples/sample-medical-imaging-mlops) train, deploy, and monitor medical imaging AI from the browser
 - [MedMCP](https://medmcp.ai/) open agentic workspace for medical imaging workflows ([source](https://github.com/medmcp/medmcp))
 - [MedView 3D](https://github.com/Habtamu-Tilahun/medview3d) Angular CT viewer with segmentation masks for nine abdominal structures
+- [MindGlide](https://mindglide.ms-pinpoint.com/) browser-based brain MRI segmentation with local processing and interactive overlays ([source](https://github.com/MS-PINPOINT/mindGlide))
 - [mk-viewer3d](https://marekkoc.github.io/mk-viewer3d/) browser viewer for images, surfaces and vessel trees, with no build step ([source](https://github.com/marekkoc/mk-viewer3d))
 - [MPAT](https://github.com/rokemlab/MPAT) Markov probabilistic absorbing tractography
 - [MRForge](https://github.com/behramsalar/MRForge) guides researchers through MRI and fMRI analysis with locally installed tools such as FSL
@@ -64,6 +67,7 @@ viewers inside large analysis suites and data platforms.
 - [neurodesk](https://www.neurodesk.org/) browser-based [QSMxT quantitative susceptibility mapping](https://github.com/QSMxT/QSMxT-UI)
 - [Neurodesk WebApps](https://webapps.neurodesk.org/) browser-based neuroimaging applications
 - [NeuroFLAME](https://github.com/NeuroFlame/NeuroFLAME) federated learning across sites while keeping data securely on-site
+- [NeuroGuessr](https://github.com/NeuroSainteAnne/neuroguessr) neuroanatomy learning game with brain atlases and solo and multiplayer modes
 - [Neuroimaging Pattern Masks](https://github.com/canlab/Neuroimaging_Pattern_Masks) atlases and pattern-based brain signatures from CANlab
 - [Neuroinformatics Research and Development Group](http://neuroinformatics.uw.edu/) embeds NiiVue in [tractoscope](https://github.com/nrdg/tractoscope)
 - [NeuroScan AI](https://neuroscan-ai-research.vercel.app/) brain MRI tumor analysis research demo ([source](https://github.com/Stochastic-Research-Labs/NeuroScan-AI))
@@ -83,12 +87,15 @@ viewers inside large analysis suites and data platforms.
 - [OpenMedView](https://github.com/erosmontin/OpenMedView) validates [image registration](https://link.springer.com/article/10.1007/s11517-019-02109-4)
 - [OpenMRI](https://github.com/lev1nson/OpenMRI) local viewer for personal MRI and CT studies with rigid registration across dates
 - [OpenNeuro.org](https://openneuro.org) visualizes shared datasets
+- [Parkinson's Insight Engine (PIE)](https://github.com/MJFF-ResearchCommunity/PIE) local brain imaging explorer for participant scans, regional segmentations and registered overlays
+- [Pennsieve Visualization](https://github.com/Pennsieve/Pennsieve-Visualization) data viewers for the Pennsieve platform, using NiiVue for NIfTI and OME-Zarr volumes
 - [Plurimedia](https://www.plurimedia.it/) medical image visualization in client work
 - [qmrust](https://qmrlab.org/qmrust/app/) native-Rust toolkit for quantitative MRI
 - [QSMbly](https://qsmbly.neurodesk.org/) quantitative susceptibility mapping in your browser
 - [QuantCo](https://www.quantco.com/) medical imaging workflows
 - [readyourscan](https://readyourscan.com/tools/dicom-viewer) in-browser DICOM and NIfTI viewer with MPR and volume rendering ([source](https://github.com/lgdesignee/readyourscan-viewer))
 - [reflex-niivue](https://github.com/ecrespo/reflex-niivue) NiiVue component for the [Reflex](https://reflex.dev) Python web framework
+- [Rica](https://me-ica.github.io/rica/) interactive review and classification of tedana ICA components, with spatial maps and quality-control views ([source](https://github.com/ME-ICA/rica))
 - [scanspeak](https://github.com/Mohith26/scanspeak) local LLM drives a NiiVue viewer of mouse micro-CT through tool calls
 - [SeedSeg](https://seedseg.neurodesk.org/) prostate gold seed segmentation
 - [SeqSeg](https://numisveinsson.com/tools/seqseg/) trace a coronary artery from a single seed in the browser
@@ -98,8 +105,11 @@ viewers inside large analysis suites and data platforms.
 - [SpinLab NIfTI Viewer](https://spinlab.mrispin.com/nifti-viewer) browser-based viewer in the SpinLab neuroimaging pipeline platform from MRISpin
 - [system-onco](https://github.com/krishxchowta/system-onco) brain MRI research dashboard with MONAI segmentation and Grad-CAM
 - [T2Lesion](https://niivue.github.io/T2lesion/) input data and segmented lesion masks
+- [TACC Core Portal](https://github.com/TACC/Core-Portal) web portal for TACC supercomputers with NiiVue previews of imaging files
 - [tair-viewer](https://vivekg.dev/tair-viewer/) browser viewer for the TAIR dataset ([source](https://github.com/eigenvivek/tair-viewer))
 - [TemplateFlow](https://www.templateflow.org/) archive of neuroimaging templates and atlases, with [in-browser template previews](https://www.templateflow.org/templates/)
+- [TigerHx](https://github.com/htylab/tigerhx) cardiac MRI segmentation with cine playback, contours and cardiac-region overlays in NiiVue
+- [TissueLab](https://www.tissuelab.org/) medical image analysis platform using NiiVue for radiology volumes and segmentation workflows ([source](https://github.com/zhihuanglab/TissueLab))
 - [useMRI](https://github.com/AbdullahKaddoura/useMRI) local workstation for brain MRI: anatomy and tumor segmentation, region volumes and 3D surfaces
 - [VesselBoost](https://vesselboost.neurodesk.org/) blood vessel segmentation
 - [VoxLogicA-UI](https://voxlogica-project.github.io/VoxLogicA-UI/) makes advanced medical imaging analysis intuitive

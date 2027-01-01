@@ -484,7 +484,8 @@ class NiiVue(_GeneratedNiiVue):
         send before the view exists. Raw ``model.send(buffers=[...])`` is
         not: it is dropped until the view has registered its handler.
         """
-        self.send({"cmd": cmd, "args": args, "_bytes": buffer})
+        # bytes() snapshots a mutable buffer; it does not copy `bytes`.
+        self.send({"cmd": cmd, "args": args, "_bytes": bytes(buffer)})
 
     def download_bitmap(
         self,

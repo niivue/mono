@@ -150,7 +150,7 @@ A synced `_msg_inbox_ack` Int trait pairs with `_msg_inbox`: JS
 bumps it to the highest seq it has drained, and Python observes it
 to prune `_msg_inbox` items with `seq <= ack`. Without this trim,
 buffer payloads stayed pinned in trait state until kernel
-restart (a session of five 50 MB loads accumulated ~670 MB).
+restart (as base64, five 50 MB loads accumulated ~670 MB).
 
 #### Optional arguments: omitted vs explicit `None`
 

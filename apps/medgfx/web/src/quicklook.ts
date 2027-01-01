@@ -333,9 +333,7 @@ async function renderMesh(
       // geometry one. The crosshair marks a slice position that does not exist
       // here, and shows up as red stubs poking out of the surface; `meshXRay` gates
       // a depth-disabled pass that, with a mesh loaded, redraws the mesh over
-      // itself and washes it out. Turning them off is safe in this branch
-      // precisely because there are no 2D tiles — `is3DCrosshairVisible` gates
-      // every crosshair, not only the 3D one.
+      // itself and washes it out.
       instance.is3DCrosshairVisible = false
       instance.meshXRay = 0
     },

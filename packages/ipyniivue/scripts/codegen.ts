@@ -135,6 +135,25 @@ const SKIP_EVENT_FORWARDING = [
   'viewDestroyed',
 ]
 
+// Events of the widget itself, not of NiiVue.
+const WIDGET_EVENTS = ['keyDown', 'loadError']
+
+// Commands whose failure is a loadError event in Python.
+const LOAD_COMMANDS = [
+  'addImage',
+  'addMesh',
+  'addMeshLayer',
+  'addSignal',
+  'addVolume',
+  'loadDocument',
+  'loadDrawing',
+  'loadImage',
+  'loadMatcap',
+  'loadMeshes',
+  'loadSignals',
+  'loadVolumes',
+]
+
 // ============================================================
 // Type classifier
 // ============================================================
@@ -903,9 +922,9 @@ function emitPython(api: ApiDescriptor): string {
   lines.push('# them raises instead of silently never firing.')
   lines.push('NIIVUE_EVENT_NAMES: frozenset[str] = frozenset({')
   const skipEvents = new Set(SKIP_EVENT_FORWARDING)
-  for (const e of api.events) {
-    if (skipEvents.has(e.jsName)) continue
-    lines.push(`    "${e.jsName}",`)
+  const eventNames = api.events.map((e) => e.jsName)
+  for (const name of [...eventNames, ...WIDGET_EVENTS]) {
+    if (!skipEvents.has(name)) lines.push(`    "${name}",`)
   }
   lines.push('})')
   lines.push('')
@@ -1288,8 +1307,23 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('// a queued add_colormap registers, are set after the commands')
   lines.push('// queued before them, and a failure only warns.')
   lines.push('const STRICT_PROPS = new Set(["drawColormap"])')
+  lines.push(
+    `const SETTINGS = PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName))
+const applySettings = (nv, settings) => {
+  for (const [jsName, v] of settings) {
+    // forceDevicePixelRatio is a deprecated alias whose trait goes stale
+    // when Python sets device_pixel_ratio; applied last, it would win.
+    if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
+    try {
+      if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
+    } catch (err) {
+      console.warn("ipyniivue: failed to set " + jsName + ":", err)
+    }
+  }
+}`,
+  )
   lines.push('const CONSTRUCTOR_PROPS = [')
-  lines.push('  ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),')
+  lines.push('  ...SETTINGS,')
   lines.push('  ["backend", "backend"],')
   lines.push(']')
   lines.push('')
@@ -1316,6 +1350,10 @@ function emitJs(api: ApiDescriptor): string {
     '// They reply when they settle but do not hold the command queue.',
   )
   lines.push('const RELEASE_QUEUE_EARLY = new Set(["animateTo"])')
+  lines.push(
+    `// A failure of these is a loadError event in Python.
+const LOAD_COMMANDS = new Set(${JSON.stringify(LOAD_COMMANDS)})`,
+  )
   lines.push('const EVENTS = [')
   for (const e of events) {
     lines.push(`  ${jsString(e)},`)
@@ -1353,8 +1391,9 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    mountedResolve,')
   lines.push('    mountedPromise,')
   lines.push('    commandQueue: Promise.resolve(),')
+  lines.push('    waiting: [], // not started, in order')
   lines.push(
-    '    awaited: new Set(), // not started, and Python waits for a reply',
+    '    held: null, // commands kept back until the scene is replayed',
   )
   lines.push('    lastInboxSeq: 0,')
   lines.push('    attached: null,')
@@ -1463,6 +1502,7 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('}')
   lines.push('')
   lines.push('const PY_UNDEFINED_KEY = "__ipyniivue_undefined__"')
+  lines.push('const SLOT_KEY = "__ipyniivue_slot__"')
   lines.push('const RESPONSE_BINARY_KEY = "__ipyniivue_binary__"')
   lines.push('const isPyUndefined = (v) => (')
   lines.push('  v && typeof v === "object" && v[PY_UNDEFINED_KEY] === true')
@@ -1472,6 +1512,9 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    ? args.map((v) => (isPyUndefined(v) ? undefined : v))')
   lines.push('    : []')
   lines.push(')')
+  lines.push(`const loadName = ({ cmd, args }) =>
+  [args?.[cmd === "addMeshLayer" ? 1 : 0]].flat()
+    .map((a) => String(a?.name ?? a?.url?.name ?? a?.url ?? a).slice(0, 200)).join(", ")`)
   lines.push('const bytesToBase64 = (bytes) => {')
   lines.push('  let binary = ""')
   lines.push('  const chunk = 0x8000')
@@ -1555,8 +1598,8 @@ function emitJs(api: ApiDescriptor): string {
   }
   // Do not leave Python waiting on a closed viewer that may never be shown
   // again. The delay is for a cell that sends a command, then shows it.
-  state.failIfClosed = (req) => setTimeout(() => {
-    if (!(state.released || state.attachFailed) || !state.awaited.delete(req)) return
+  state.failIfClosed = (req) => req.reqId !== null && setTimeout(() => {
+    if (!(state.released || state.attachFailed) || !req.msg || !state.waiting.includes(req)) return
     req.msg = null
     const error = "the viewer is closed or could not start; display it again first"
     sendToPython({ kind: "response", req_id: req.reqId, ok: false, error })
@@ -1575,7 +1618,10 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    const nv = state.nv')
   lines.push('    if (!nv) return')
   lines.push('    let changed = false')
-  lines.push('    for (const [jsName, pyName] of PROPS_RO) {')
+  lines.push(`    // NiiVue moves the crosshair without a change event.
+    const fromViewer = state.fromViewer
+    state.fromViewer = true
+    for (const [jsName, pyName] of [...PROPS_RO, ["crosshairPos", "crosshair_pos"]]) {`)
   lines.push('      try {')
   lines.push('        const v = nv[jsName]')
   lines.push('        const safe = toJsonSafe(v) ?? null')
@@ -1589,6 +1635,7 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      }')
   lines.push('    }')
+  lines.push('    state.fromViewer = fromViewer')
   lines.push('    if (changed) {')
   lines.push('      try { model.save_changes() } catch (err) {')
   lines.push(
@@ -1602,15 +1649,13 @@ function emitJs(api: ApiDescriptor): string {
   lines.push(
     '  // touching `state.nv`; `__ready__` is the synthetic command behind',
   )
-  lines.push('  // `nv.wait_ready()`. `msg._bytes` carries the file bytes of')
-  lines.push('  // add_volume_from_bytes / add_mesh_from_bytes.')
-  lines.push('  const runCommand = async (req) => {')
-  lines.push('    await state.mountedPromise')
-  lines.push('    const { msg, reqId } = req')
-  lines.push('    // failIfClosed answered it.')
-  lines.push('    if (reqId !== null && !state.awaited.delete(req)) return')
-  lines.push('    if (!msg || typeof msg !== "object") return')
-  lines.push('    if (typeof msg.cmd !== "string") return')
+  lines.push('  // `nv.wait_ready()`.')
+  lines.push(`  const runCommand = async (req) => {
+    await state.mountedPromise
+    // No msg: failIfClosed answered it, or a newer load replaced it.
+    if (state.waiting.shift() === req && typeof req.msg?.cmd === "string") await execute(req.msg, req.reqId)
+  }
+  const execute = async (msg, reqId) => {`)
   lines.push('    const respond = (ok, payload) => {')
   lines.push('      if (reqId === null) return')
   lines.push('      const body = { kind: "response", req_id: reqId, ok }')
@@ -1622,8 +1667,34 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      }')
   lines.push('    }')
+  lines.push(`    // Python keeps what a command replaced until it knows that it worked.
+    const settle = (ok, kept) => { if (msg._id) sendToPython({ kind: "sync", id: msg._id, ok, kept }) }
+    // A failed loadMeshes has removed the old meshes, and keeps the new ones
+    // that fit the GPU: meshLoaded names them in the order of the load.
+    let newMeshes = null
+    const onMesh = (e) => newMeshes.push(e.detail.mesh)
+    const fail = (err) => {
+      settle(false, newMeshes?.flatMap((m, i) => state.nv.meshes.includes(m) ? [i] : []))
+      if (LOAD_COMMANDS.has(msg.cmd)) {
+        sendToPython({ kind: "error", source: msg.cmd, name: loadName(msg), message: String(err), awaited: reqId !== null })
+      }
+      if (reqId !== null) respond(false, err)
+      else console.error("ipyniivue: command " + msg.cmd + " threw:", err)
+    }
+    if (msg._unread) return fail(msg._unread)
+    // The scene so far, for a page that starts without it.
+    if (msg.cmd === "__replay__") {
+      for (const m of msg.args) {
+        // Someone may await it: see receive().
+        const req = state.waiting.find((r) => r.msg?._kept && r.msg._kept === m._kept)
+        if (req) req.msg = null
+        await execute(m, req?.reqId ?? null)
+      }
+      if (msg.args.some((m) => m.cmd === "loadDocument" || m.cmd === "resetSettings")) applySettings(state.nv, msg._settings)
+      return
+    }`)
   lines.push('    if (msg.cmd === "__ready__") {')
-  lines.push('      if (reqId !== null) respond(true, true)')
+  lines.push('      if (reqId !== null) respond(true, msg._kept ? null : true)')
   lines.push('      return')
   lines.push('    }')
   lines.push('    // Composite extension command: apply a bundled transform to')
@@ -1714,53 +1785,6 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      }')
   lines.push('      return')
   lines.push('    }')
-  // Binary buffer ingress: Python ships raw file bytes (NIfTI, MGZ,
-  // mesh format, etc.) in the inbox body; ipywidgets moves them as a binary
-  // buffer and JS sees a DataView. The JS handler wraps it into a File and
-  // hands it to NiiVue's standard URL/File loader path, which dispatches by
-  // filename extension.
-  lines.push(
-    "    // Buffer ingress: wrap bytes into a File and dispatch via NiiVue's",
-  )
-  lines.push(
-    '    // URL/File loader so the existing extension-based reader path runs.',
-  )
-  lines.push(
-    '    const bytesLoader = msg.cmd === "__add_volume_from_bytes" ? ["volume.nii", "loadVolumes"]',
-  )
-  lines.push(
-    '      : msg.cmd === "__add_mesh_from_bytes" ? ["mesh.mz3", "loadMeshes"] : null',
-  )
-  lines.push('    if (bytesLoader) {')
-  lines.push('      const args = coerceCommandArgs(msg.args)')
-  lines.push('      const name = args[0] || bytesLoader[0]')
-  lines.push('      const options = args[1] || {}')
-  lines.push('      try {')
-  lines.push('        if (!msg._bytes) {')
-  lines.push(
-    '          const errMsg = "no buffer attached to " + msg.cmd.slice(2)',
-  )
-  lines.push('          console.error("[ipyniivue]", errMsg)')
-  lines.push(
-    '          sendToPython({ kind: "error", source: msg.cmd, message: errMsg })',
-  )
-  lines.push('          if (reqId !== null) respond(false, errMsg)')
-  lines.push('          return')
-  lines.push('        }')
-  lines.push('        const file = new File([msg._bytes], name)')
-  lines.push(
-    '        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])',
-  )
-  lines.push('        if (reqId !== null) respond(true, null)')
-  lines.push('      } catch (err) {')
-  lines.push('        console.error("[ipyniivue] " + msg.cmd + " threw:", err)')
-  lines.push(
-    '        sendToPython({ kind: "error", source: msg.cmd, message: String(err) })',
-  )
-  lines.push('        if (reqId !== null) respond(false, err)')
-  lines.push('      }')
-  lines.push('      return')
-  lines.push('    }')
   lines.push(
     '    // Drawing extension: interpolate between drawn slices to fill gaps.',
   )
@@ -1845,20 +1869,20 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    }')
   lines.push('    const finish = (result) => {')
   lines.push('      syncReadOnlyProperties()')
+  lines.push('      settle(true)')
   lines.push('      if (reqId !== null) {')
   lines.push(
     '        respond(true, toJsonSafe(result ?? null, undefined, false, true))',
   )
   lines.push('      }')
   lines.push('    }')
-  lines.push('    const fail = (err) => {')
-  lines.push('      if (reqId !== null) respond(false, err)')
-  lines.push(
-    '      else console.error("ipyniivue: command " + msg.cmd + " threw:", err)',
-  )
-  lines.push('    }')
+  lines.push('    const oldMesh = msg.cmd === "loadImage" && nv.meshes[0]')
   lines.push('    try {')
   lines.push('      const args = coerceCommandArgs(msg.args)')
+  lines.push(`      if (msg.cmd === "loadMeshes") {
+        newMeshes = []
+        nv.addEventListener("meshLoaded", onMesh)
+      }`)
   lines.push('      let result = fn.apply(nv, args)')
   lines.push('      if (result && typeof result.then === "function") {')
   lines.push('        if (RELEASE_QUEUE_EARLY.has(msg.cmd)) {')
@@ -1869,29 +1893,88 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('      }')
   lines.push('      finish(result)')
   lines.push('    } catch (err) {')
+  lines.push(
+    '      // It was a mesh file, so the old meshes went as in loadMeshes.',
+  )
+  lines.push(
+    '      if (oldMesh && !nv.meshes.includes(oldMesh)) newMeshes = []',
+  )
   lines.push('      fail(err)')
-  lines.push('    }')
+  lines.push(`    } finally {
+      if (newMeshes) nv.removeEventListener("meshLoaded", onMesh)
+    }`)
   lines.push('  }')
-  lines.push('  const cmdHandler = (msg) => {')
-  lines.push(
-    '    // Read now: Python empties the slot once the command is acknowledged.',
-  )
-  lines.push(
-    '    if (msg?._slot) msg = { ...msg, _bytes: model.get(msg._slot) }',
-  )
+  lines.push(`  // File bytes travel in traits of their own, named where the bytes belong.
+  const readSlots = (v) => {
+    if (Array.isArray(v)) return v.map(readSlots)
+    if (!v || typeof v !== "object") return v
+    if (!v[SLOT_KEY]) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, readSlots(x)]))
+    const bytes = model.get(v[SLOT_KEY])
+    if (!bytes) throw new Error("the file's bytes did not arrive")
+    if (v.name) return new File([bytes], v.name)
+    return new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+  }
+  // A load replaces what an earlier one shows, so drop one that has not started,
+  // with the display commands meant for it. Anything else in between keeps both.
+  const dropSuperseded = (part) => {
+    const stale = []
+    for (const req of state.waiting.toReversed()) {
+      if (!req.msg) continue
+      const { _part, _role } = req.msg
+      if (req.reqId !== null || !_role) return
+      if (_part !== part) continue
+      stale.push(req)
+      if (_role !== "load") continue
+      if (req.msg._id) sendToPython({ kind: "sync", id: req.msg._id, ok: false, skipped: true })
+      for (const r of stale) r.msg = null
+      return
+    }
+  }
+  const cmdHandler = (msg) => {
+    if (msg?._role === "load") dropSuperseded(msg._part)`)
   lines.push('    const req = { msg, reqId: msg?.req_id ?? null }')
-  lines.push('    if (req.reqId !== null) {')
-  lines.push('      state.awaited.add(req)')
-  lines.push(
-    '      if (state.released || state.attachFailed) state.failIfClosed(req)',
-  )
-  lines.push('    }')
+  lines.push(`    state.waiting.push(req)
+    if (state.released || state.attachFailed) state.failIfClosed(req)`)
   lines.push('    state.commandQueue = state.commandQueue')
   lines.push('      .then(() => runCommand(req))')
   lines.push('      .catch((err) => {')
   lines.push("        console.error('ipyniivue: command queue error:', err)")
   lines.push('      })')
   lines.push('  }')
+  lines.push(`  // Another page took the commands so far (this one was reloaded, or is a second
+  // tab), so ask Python for the scene. What is still in the inbox waits for it;
+  // the scene commands among that come with it.
+  const page = Math.random().toString(36).slice(2)
+  if (model.get("_msg_inbox_ack") > 0) {
+    state.held = []
+    const ask = () => sendToPython({ kind: "replay", page }, true)
+    ask()
+    // Again, as Python drops a message that another page numbered the same.
+    state.asking = setInterval(ask, 3000)
+  }
+  const receive = (msg) => {
+    if (msg?._page && (msg._page !== page || !state.held)) return
+    // A document brings its own settings; those Python holds now are newer.
+    if (msg?.cmd === "__replay__") {
+      msg = { ...msg, _settings: SETTINGS.map(([jsName, pyName]) => [jsName, model.get(pyName)]) }
+    }
+    // Read now: Python empties the slots once the command is acknowledged.
+    if (msg?._slots) {
+      try { msg = { ...msg, args: readSlots(msg.args) } }
+      catch (err) { msg = { ...msg, _unread: err } }
+    }
+    if (!state.held) return cmdHandler(msg)
+    if (msg?.cmd !== "__replay__") return state.held.push(msg)
+    clearInterval(state.asking)
+    const held = state.held
+    state.held = null
+    cmdHandler(msg)
+    for (const m of held) {
+      if (!m._kept) cmdHandler(m)
+      // The replay answers this, unless a later command undid it.
+      else if (m.req_id) cmdHandler({ cmd: "__ready__", req_id: m.req_id, _kept: m._kept })
+    }
+  }`)
   lines.push('  const inboxHandler = () => {')
   lines.push('    const inbox = model.get("_msg_inbox")')
   lines.push('    if (!Array.isArray(inbox)) return')
@@ -1902,7 +1985,7 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('      if (seq === null || seq <= state.lastInboxSeq) continue')
   lines.push('      state.lastInboxSeq = seq')
-  lines.push('      cmdHandler(item.body)')
+  lines.push('      receive(item.body)')
   lines.push('      if (seq > highest) highest = seq')
   lines.push('    }')
   lines.push(
@@ -2103,14 +2186,34 @@ function emitJs(api: ApiDescriptor): string {
   )
   lines.push('  }')
   lines.push('  model.on("change:height", heightHandler)')
+  lines.push(`  // While the viewer has focus it keeps JupyterLab's shortcuts, many of them
+  // single letters, from seeing the keys. JupyterLab listens before we can.
+  state.listenForKeys = () => {
+    if (!state.box) return
+    for (const [name, value] of [["tabindex", "0"], ["data-lm-suppress-shortcuts", "true"]]) {
+      if (model.get("key_events")?.length) state.box.setAttribute(name, value)
+      else state.box.removeAttribute(name)
+    }
+  }
+  model.on("change:key_events", state.listenForKeys)
+  state.keyHandler = (e) => {
+    if (!model.get("key_events")?.includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!subscribedEvents?.has("keyDown")) return
+    const { key, shiftKey, ctrlKey, altKey, metaKey } = e
+    sendToPython({ kind: "event", name: "keyDown", detail: { key, shiftKey, ctrlKey, altKey, metaKey } })
+  }`)
   lines.push('')
   lines.push('  // Cleanup on widget disposal.')
   lines.push('  return () => {')
   lines.push('    clearInterval(colabPoll)')
-  lines.push('    state.awaited.clear()')
+  lines.push('    clearInterval(state.asking)')
+  lines.push('    state.waiting = []')
   lines.push('    model.off("change:_msg_inbox", inboxHandler)')
   lines.push('    model.off("change:_subscribed_events", subHandler)')
   lines.push('    model.off("change:height", heightHandler)')
+  lines.push('    model.off("change:key_events", state.listenForKeys)')
   lines.push('    for (const [pyName, handler] of observers) {')
   lines.push('      model.off("change:" + pyName, handler)')
   lines.push('    }')
@@ -2165,7 +2268,9 @@ function emitJs(api: ApiDescriptor): string {
       e.preventDefault()
       e.stopPropagation()
     })
+    box.addEventListener("keydown", state.keyHandler)
     state.box = box
+    state.listenForKeys()
   }
   el.appendChild(state.box)
   state.views.push(el)
@@ -2184,7 +2289,7 @@ function emitJs(api: ApiDescriptor): string {
       if (ok) state.mountedResolve?.()
       else {
         state.released = true
-        state.awaited.forEach(state.failIfClosed)
+        state.waiting.forEach(state.failIfClosed)
       }
       return ok
     })
@@ -2206,7 +2311,7 @@ function emitJs(api: ApiDescriptor): string {
   } catch (err) {
     state.attached = null
     state.attachFailed = true
-    state.awaited.forEach(state.failIfClosed)
+    state.waiting.forEach(state.failIfClosed)
     removeView()
     throw err
   }`)
@@ -2217,36 +2322,13 @@ function emitJs(api: ApiDescriptor): string {
     '    // A value Python set before display wins: the constructor ignores',
   )
   lines.push('    // options it does not know (customData, slideTool, ...).')
-  lines.push('    for (const [jsName, pyName] of PROPS_RW) {')
-  lines.push('      const v = model.get(pyName)')
-  lines.push(
-    '      // forceDevicePixelRatio is a deprecated alias whose trait goes stale',
-  )
-  lines.push(
-    '      // when Python sets device_pixel_ratio; applied last, it would win.',
-  )
-  lines.push(
-    '      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue',
-  )
-  lines.push(
-    '      // A strict value set before display, unless a notification queued it.',
-  )
-  lines.push('      if (STRICT_PROPS.has(jsName)) {')
-  lines.push(
-    '        if (!state.pending[jsName]) state.requestStrict(jsName, v)',
-  )
-  lines.push('        continue')
-  lines.push('      }')
-  lines.push('      try {')
-  lines.push(
-    '        if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v',
-  )
-  lines.push('      } catch (err) {')
-  lines.push(
-    '        console.warn("ipyniivue: failed to set " + jsName + ":", err)',
-  )
-  lines.push('      }')
-  lines.push('    }')
+  lines.push(`    applySettings(nv, SETTINGS.map(([jsName, pyName]) => [jsName, model.get(pyName)]))
+    // A strict value set before display, unless a notification queued it.
+    for (const [jsName, pyName] of PROPS_RW) {
+      const v = model.get(pyName)
+      if (v === null || v === undefined || !STRICT_PROPS.has(jsName)) continue
+      if (!state.pending[jsName]) state.requestStrict(jsName, v)
+    }`)
   lines.push(
     "    // Seed Python with NiiVue's actual current values (RW in full, as",
   )
@@ -2301,7 +2383,7 @@ function emitJs(api: ApiDescriptor): string {
       state.released = true
       // Commands wait for the next view, as they did for the first.
       state.mountedPromise = new Promise((r) => { state.mountedResolve = r })
-      state.awaited.forEach(state.failIfClosed)
+      state.waiting.forEach(state.failIfClosed)
     }, 1000)`)
   lines.push('  }')
   lines.push('}')

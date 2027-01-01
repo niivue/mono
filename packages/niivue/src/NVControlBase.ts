@@ -1869,6 +1869,20 @@ export default class NiiVue extends EventTarget {
   }
 
   /**
+   * Draw the colorbar of a volume or mesh layer that has a negative colormap as
+   * one bar, from negative to positive, with the values the threshold hides in
+   * gray. Off draws two bars, positive first.
+   * @default `false`
+   * @example nv1.isColorbarDiverging = true
+   */
+  get isColorbarDiverging(): boolean {
+    return this.model.ui.isColorbarDiverging
+  }
+  set isColorbarDiverging(v: boolean) {
+    this._set('ui', 'isColorbarDiverging', v, 'gl')
+  }
+
+  /**
    * Control whether the orientation cube is shown on the 3D render view.
    * Each face of the cube is labeled with an anatomical direction: Anterior (A), Posterior (P), Left (L), Right (R), Superior (S), Inferior (I).
    * @default `true`
@@ -1933,6 +1947,12 @@ export default class NiiVue extends EventTarget {
     this._set('ui', 'orientationTextPosition', v)
   }
 
+  /**
+   * Whether the 3D render draws the crosshair. Slices keep theirs; set
+   * `crosshairWidth` to 0 to hide it there too.
+   * @default `true`
+   * @example nv1.is3DCrosshairVisible = false
+   */
   get is3DCrosshairVisible(): boolean {
     return this.model.ui.is3DCrosshairVisible
   }
@@ -5639,13 +5659,16 @@ export default class NiiVue extends EventTarget {
    * @param options.isDrawingMask - also require a non-zero voxel in the drawing bitmap
    * @param options.drawPenValues - when masking by the drawing, restrict to these
    *   pen values (default: any non-zero voxel)
-   * @returns the statistics, or `null` when the volume has no data, a mask
+   * @returns the statistics, with `minMM` and `maxMM` the world positions of the
+   *   extremes, or `null` when the volume has no data, a mask
    *   index is out of bounds, a label list is empty, or a mask on another grid
    *   has no affine
    *
    * @example
    * const roi = nv1.getDescriptives({ volumeIndex: 0, isDrawingMask: true })
    * console.log(roi.mean, roi.stdev, roi.volumeML)
+   * // Centre on the strongest voxel
+   * nv1.setCrosshairPos(nv1.getDescriptives({ volumeIndex: 1 }).maxMM)
    * // Statistics of atlas region 17 (the atlas loaded as volume 1)
    * const region = nv1.getDescriptives({ masks: [{ index: 1, values: [17] }] })
    */

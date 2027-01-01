@@ -434,6 +434,8 @@ export function compositeLayers(
     const isMaxHidden = layer.isTransparentAboveCalMax
     const drawnMax = isMaxHidden ? Math.fround(calMax) : Infinity
     const drawnMaxNeg = isMaxHidden ? Math.fround(negMaxColor) : Infinity
+    // NaN equals nothing, so it hides nothing
+    const hiddenValue = layer.isZeroTransparent ? 0 : Number.NaN
 
     for (let i = 0; i < nVert; i++) {
       const scalar = layer.values[frameOffset + i]
@@ -485,6 +487,7 @@ export function compositeLayers(
         if (posRange <= 0) continue
         // Negated so that NaN is skipped too
         if (!(scalar >= drawnMin && scalar <= drawnMax)) continue
+        if (scalar === hiddenValue) continue
         const k = scalarLutOffset(
           (scalar - posMn) / posRange,
           layer.isColormapInverted,
@@ -574,6 +577,7 @@ export async function loadLayersFromOptions(
       isTransparentBelowCalMin:
         opts.isTransparentBelowCalMin ?? result.isTransparentBelowCalMin,
       isTransparentAboveCalMax: opts.isTransparentAboveCalMax,
+      isZeroTransparent: opts.isZeroTransparent,
       colormap: opts.colormap,
       colormapNegative: opts.colormapNegative ?? result.colormapNegative,
       calMin: opts.calMin ?? result.calMin,

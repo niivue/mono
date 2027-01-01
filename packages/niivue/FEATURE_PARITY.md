@@ -129,7 +129,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Colorbar visibility | ✅ | `isColorbarVisible` |
 | Ruler visibility | ✅ | `isRulerVisible` (2D tiles, mosaic render tiles; not `global3d`, whose camera is perspective); `rulerUnits` fixes the unit |
 | Orient cube visibility | ✅ | `isOrientCubeVisible` (3D render). New: `sliceCompassSize` adds a compass to each 2D slice, off (0) by default |
-| 3D crosshair visibility | ✅ | `is3DCrosshairVisible`. Arms a volume render or mesh hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`), or at `meshXRay` when it is above 0 |
+| 3D crosshair visibility | ✅ | `is3DCrosshairVisible`, render tiles only, as 0.x. Arms a volume render or mesh hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`), or at `meshXRay` when it is above 0 |
 | Radiological convention | ✅ | `isRadiological` |
 | Sagittal nose left (`sagittalNoseLeft`) | ✅ | `isSagittalNoseLeft`, independent of `isRadiological` as in the old package. Default `null` follows `isRadiological` (radiological: nose left), so unset scenes and documents render as before; `true`/`false` override. Classic NVD `opts.sagittalNoseLeft` is mapped |
 | 2D rotate / flip | ✅ | New (not in the old package; for OHIF viewport rotate/flip): `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`. `rotate2D(quarterTurns)` / `flip2D(axis)` act on screen. Slice tiles only, both backends; labels, ruler and picking follow |
@@ -255,7 +255,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `clearMeasurements()` | ✅ | Measurements are `measureLine` annotations: `removeAnnotations` the ones to drop |
 | Angle measurements | ✅ | `DRAG_MODE.angle` adds a `measureAngle` annotation |
 | `clearAngles()` | ✅ | `removeAnnotations` the `measureAngle` annotations |
-| `getDescriptives()` — ROI statistics | ✅ | `getDescriptives({ volumeIndex, masks, isDrawingMask, drawPenValues })`; a mask is a volume index (non-zero voxels) or `{ index, values }` (only those calibrated label values, e.g. one atlas region); calibrated values, non-finite voxels excluded; masks and the drawing may be on another voxel grid (looked up at each target voxel, nearest neighbour); `null` on an empty label list |
+| `getDescriptives()` — ROI statistics | ✅ | `getDescriptives({ volumeIndex, masks, isDrawingMask, drawPenValues })`; a mask is a volume index (non-zero voxels) or `{ index, values }` (only those calibrated label values, e.g. one atlas region); calibrated values, non-finite voxels excluded; masks and the drawing may be on another voxel grid (looked up at each target voxel, nearest neighbour); `null` on an empty label list; `minMM` / `maxMM` locate the extremes |
 
 ## 18. Registration / Affine Transforms
 
@@ -294,7 +294,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | `frameChange` | ✅ | |
 | `drawingChanged` / `drawingEnabled` | ✅ | |
 | `penValueChanged` | ✅ | |
-| `pointerUp` | ✅ | |
+| `pointerUp` / `doubleClick` | ✅ | Both carry `hit`, the tile under the pointer |
 | `canvasResize` | ✅ | |
 | `propertyChange` | ✅ | Typed `change` event with `{ property, value }` |
 | `locationChange` / `intensityChange` | ✅ | `locationChange`; window changes emit `volumeUpdated` with `calMin`/`calMax`, from `setVolume`, the windowing drag and the contrast box (`NvSceneController` also emits `intensityChanged`) |

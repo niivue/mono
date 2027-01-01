@@ -77,6 +77,7 @@ const PROPS_RW = [
   ["is3DCrosshairVisible", "is_3d_crosshair_visible"],
   ["isAnnotationDrawn", "is_annotation_drawn"],
   ["isClipPlaneCutaway", "is_clip_plane_cutaway"],
+  ["isColorbarDiverging", "is_colorbar_diverging"],
   ["isColorbarVisible", "is_colorbar_visible"],
   ["isCrossLinesVisible", "is_cross_lines_visible"],
   ["isDragDropEnabled", "is_drag_drop_enabled"],
@@ -199,8 +200,21 @@ const PROPS_RO = [
 // a queued add_colormap registers, are set after the commands
 // queued before them, and a failure only warns.
 const STRICT_PROPS = new Set(["drawColormap"])
+const SETTINGS = PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName))
+const applySettings = (nv, settings) => {
+  for (const [jsName, v] of settings) {
+    // forceDevicePixelRatio is a deprecated alias whose trait goes stale
+    // when Python sets device_pixel_ratio; applied last, it would win.
+    if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
+    try {
+      if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
+    } catch (err) {
+      console.warn("ipyniivue: failed to set " + jsName + ":", err)
+    }
+  }
+}
 const CONSTRUCTOR_PROPS = [
-  ...PROPS_RW.filter(([jsName]) => !STRICT_PROPS.has(jsName)),
+  ...SETTINGS,
   ["backend", "backend"],
 ]
 
@@ -222,6 +236,8 @@ const SKIP_EVENT_FORWARDING = new Set([
 // animation runs until stopAnimation or a superseding animateTo).
 // They reply when they settle but do not hold the command queue.
 const RELEASE_QUEUE_EARLY = new Set(["animateTo"])
+// A failure of these is a loadError event in Python.
+const LOAD_COMMANDS = new Set(["addImage","addMesh","addMeshLayer","addSignal","addVolume","loadDocument","loadDrawing","loadImage","loadMatcap","loadMeshes","loadSignals","loadVolumes"])
 const EVENTS = [
   "annotationChanged",
   "annotationHistoryPush",
@@ -234,6 +250,7 @@ const EVENTS = [
   "clipPlaneChange",
   "colormapAdded",
   "documentLoaded",
+  "doubleClick",
   "dragRelease",
   "drawingChanged",
   "drawingEnabled",
@@ -281,7 +298,8 @@ const createState = () => {
     mountedResolve,
     mountedPromise,
     commandQueue: Promise.resolve(),
-    awaited: new Set(), // not started, and Python waits for a reply
+    waiting: [], // not started, in order
+    held: null, // commands kept back until the scene is replayed
     lastInboxSeq: 0,
     attached: null,
     hasAttached: false,
@@ -353,6 +371,7 @@ const toJsonSafe = (v, seen, full = false, response = false) => {
 }
 
 const PY_UNDEFINED_KEY = "__ipyniivue_undefined__"
+const SLOT_KEY = "__ipyniivue_slot__"
 const RESPONSE_BINARY_KEY = "__ipyniivue_binary__"
 const isPyUndefined = (v) => (
   v && typeof v === "object" && v[PY_UNDEFINED_KEY] === true
@@ -362,6 +381,9 @@ const coerceCommandArgs = (args) => (
     ? args.map((v) => (isPyUndefined(v) ? undefined : v))
     : []
 )
+const loadName = ({ cmd, args }) =>
+  [args?.[cmd === "addMeshLayer" ? 1 : 0]].flat()
+    .map((a) => String(a?.name ?? a?.url?.name ?? a?.url ?? a).slice(0, 200)).join(", ")
 const bytesToBase64 = (bytes) => {
   let binary = ""
   const chunk = 0x8000
@@ -433,8 +455,8 @@ async function initialize({ model }) {
   }
   // Do not leave Python waiting on a closed viewer that may never be shown
   // again. The delay is for a cell that sends a command, then shows it.
-  state.failIfClosed = (req) => setTimeout(() => {
-    if (!(state.released || state.attachFailed) || !state.awaited.delete(req)) return
+  state.failIfClosed = (req) => req.reqId !== null && setTimeout(() => {
+    if (!(state.released || state.attachFailed) || !req.msg || !state.waiting.includes(req)) return
     req.msg = null
     const error = "the viewer is closed or could not start; display it again first"
     sendToPython({ kind: "response", req_id: req.reqId, ok: false, error })
@@ -453,7 +475,10 @@ async function initialize({ model }) {
     const nv = state.nv
     if (!nv) return
     let changed = false
-    for (const [jsName, pyName] of PROPS_RO) {
+    // NiiVue moves the crosshair without a change event.
+    const fromViewer = state.fromViewer
+    state.fromViewer = true
+    for (const [jsName, pyName] of [...PROPS_RO, ["crosshairPos", "crosshair_pos"]]) {
       try {
         const v = nv[jsName]
         const safe = toJsonSafe(v) ?? null
@@ -465,6 +490,7 @@ async function initialize({ model }) {
         console.warn("ipyniivue: failed to sync " + pyName + ":", err)
       }
     }
+    state.fromViewer = fromViewer
     if (changed) {
       try { model.save_changes() } catch (err) {
         console.warn("ipyniivue: read-only sync save failed:", err)
@@ -474,15 +500,13 @@ async function initialize({ model }) {
 
   // Command handler: Python-to-JS commands. Awaits mount before
   // touching `state.nv`; `__ready__` is the synthetic command behind
-  // `nv.wait_ready()`. `msg._bytes` carries the file bytes of
-  // add_volume_from_bytes / add_mesh_from_bytes.
+  // `nv.wait_ready()`.
   const runCommand = async (req) => {
     await state.mountedPromise
-    const { msg, reqId } = req
-    // failIfClosed answered it.
-    if (reqId !== null && !state.awaited.delete(req)) return
-    if (!msg || typeof msg !== "object") return
-    if (typeof msg.cmd !== "string") return
+    // No msg: failIfClosed answered it, or a newer load replaced it.
+    if (state.waiting.shift() === req && typeof req.msg?.cmd === "string") await execute(req.msg, req.reqId)
+  }
+  const execute = async (msg, reqId) => {
     const respond = (ok, payload) => {
       if (reqId === null) return
       const body = { kind: "response", req_id: reqId, ok }
@@ -492,8 +516,34 @@ async function initialize({ model }) {
         respond(false, "result is too large to send to Python (10 MB limit, about 7 MB of bytes, shared by waiting results)")
       }
     }
+    // Python keeps what a command replaced until it knows that it worked.
+    const settle = (ok, kept) => { if (msg._id) sendToPython({ kind: "sync", id: msg._id, ok, kept }) }
+    // A failed loadMeshes has removed the old meshes, and keeps the new ones
+    // that fit the GPU: meshLoaded names them in the order of the load.
+    let newMeshes = null
+    const onMesh = (e) => newMeshes.push(e.detail.mesh)
+    const fail = (err) => {
+      settle(false, newMeshes?.flatMap((m, i) => state.nv.meshes.includes(m) ? [i] : []))
+      if (LOAD_COMMANDS.has(msg.cmd)) {
+        sendToPython({ kind: "error", source: msg.cmd, name: loadName(msg), message: String(err), awaited: reqId !== null })
+      }
+      if (reqId !== null) respond(false, err)
+      else console.error("ipyniivue: command " + msg.cmd + " threw:", err)
+    }
+    if (msg._unread) return fail(msg._unread)
+    // The scene so far, for a page that starts without it.
+    if (msg.cmd === "__replay__") {
+      for (const m of msg.args) {
+        // Someone may await it: see receive().
+        const req = state.waiting.find((r) => r.msg?._kept && r.msg._kept === m._kept)
+        if (req) req.msg = null
+        await execute(m, req?.reqId ?? null)
+      }
+      if (msg.args.some((m) => m.cmd === "loadDocument" || m.cmd === "resetSettings")) applySettings(state.nv, msg._settings)
+      return
+    }
     if (msg.cmd === "__ready__") {
-      if (reqId !== null) respond(true, true)
+      if (reqId !== null) respond(true, msg._kept ? null : true)
       return
     }
     // Composite extension command: apply a bundled transform to
@@ -554,32 +604,6 @@ async function initialize({ model }) {
       }
       return
     }
-    // Buffer ingress: wrap bytes into a File and dispatch via NiiVue's
-    // URL/File loader so the existing extension-based reader path runs.
-    const bytesLoader = msg.cmd === "__add_volume_from_bytes" ? ["volume.nii", "loadVolumes"]
-      : msg.cmd === "__add_mesh_from_bytes" ? ["mesh.mz3", "loadMeshes"] : null
-    if (bytesLoader) {
-      const args = coerceCommandArgs(msg.args)
-      const name = args[0] || bytesLoader[0]
-      const options = args[1] || {}
-      try {
-        if (!msg._bytes) {
-          const errMsg = "no buffer attached to " + msg.cmd.slice(2)
-          console.error("[ipyniivue]", errMsg)
-          sendToPython({ kind: "error", source: msg.cmd, message: errMsg })
-          if (reqId !== null) respond(false, errMsg)
-          return
-        }
-        const file = new File([msg._bytes], name)
-        await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])
-        if (reqId !== null) respond(true, null)
-      } catch (err) {
-        console.error("[ipyniivue] " + msg.cmd + " threw:", err)
-        sendToPython({ kind: "error", source: msg.cmd, message: String(err) })
-        if (reqId !== null) respond(false, err)
-      }
-      return
-    }
     // Drawing extension: interpolate between drawn slices to fill gaps.
     // Pulls the live bitmap, runs the worker, writes the result back via
     // ctx.drawing.update. Returns { before, after, elapsed_ms } voxel counts.
@@ -636,16 +660,18 @@ async function initialize({ model }) {
     }
     const finish = (result) => {
       syncReadOnlyProperties()
+      settle(true)
       if (reqId !== null) {
         respond(true, toJsonSafe(result ?? null, undefined, false, true))
       }
     }
-    const fail = (err) => {
-      if (reqId !== null) respond(false, err)
-      else console.error("ipyniivue: command " + msg.cmd + " threw:", err)
-    }
+    const oldMesh = msg.cmd === "loadImage" && nv.meshes[0]
     try {
       const args = coerceCommandArgs(msg.args)
+      if (msg.cmd === "loadMeshes") {
+        newMeshes = []
+        nv.addEventListener("meshLoaded", onMesh)
+      }
       let result = fn.apply(nv, args)
       if (result && typeof result.then === "function") {
         if (RELEASE_QUEUE_EARLY.has(msg.cmd)) {
@@ -656,22 +682,83 @@ async function initialize({ model }) {
       }
       finish(result)
     } catch (err) {
+      // It was a mesh file, so the old meshes went as in loadMeshes.
+      if (oldMesh && !nv.meshes.includes(oldMesh)) newMeshes = []
       fail(err)
+    } finally {
+      if (newMeshes) nv.removeEventListener("meshLoaded", onMesh)
+    }
+  }
+  // File bytes travel in traits of their own, named where the bytes belong.
+  const readSlots = (v) => {
+    if (Array.isArray(v)) return v.map(readSlots)
+    if (!v || typeof v !== "object") return v
+    if (!v[SLOT_KEY]) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, readSlots(x)]))
+    const bytes = model.get(v[SLOT_KEY])
+    if (!bytes) throw new Error("the file's bytes did not arrive")
+    if (v.name) return new File([bytes], v.name)
+    return new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+  }
+  // A load replaces what an earlier one shows, so drop one that has not started,
+  // with the display commands meant for it. Anything else in between keeps both.
+  const dropSuperseded = (part) => {
+    const stale = []
+    for (const req of state.waiting.toReversed()) {
+      if (!req.msg) continue
+      const { _part, _role } = req.msg
+      if (req.reqId !== null || !_role) return
+      if (_part !== part) continue
+      stale.push(req)
+      if (_role !== "load") continue
+      if (req.msg._id) sendToPython({ kind: "sync", id: req.msg._id, ok: false, skipped: true })
+      for (const r of stale) r.msg = null
+      return
     }
   }
   const cmdHandler = (msg) => {
-    // Read now: Python empties the slot once the command is acknowledged.
-    if (msg?._slot) msg = { ...msg, _bytes: model.get(msg._slot) }
+    if (msg?._role === "load") dropSuperseded(msg._part)
     const req = { msg, reqId: msg?.req_id ?? null }
-    if (req.reqId !== null) {
-      state.awaited.add(req)
-      if (state.released || state.attachFailed) state.failIfClosed(req)
-    }
+    state.waiting.push(req)
+    if (state.released || state.attachFailed) state.failIfClosed(req)
     state.commandQueue = state.commandQueue
       .then(() => runCommand(req))
       .catch((err) => {
         console.error('ipyniivue: command queue error:', err)
       })
+  }
+  // Another page took the commands so far (this one was reloaded, or is a second
+  // tab), so ask Python for the scene. What is still in the inbox waits for it;
+  // the scene commands among that come with it.
+  const page = Math.random().toString(36).slice(2)
+  if (model.get("_msg_inbox_ack") > 0) {
+    state.held = []
+    const ask = () => sendToPython({ kind: "replay", page }, true)
+    ask()
+    // Again, as Python drops a message that another page numbered the same.
+    state.asking = setInterval(ask, 3000)
+  }
+  const receive = (msg) => {
+    if (msg?._page && (msg._page !== page || !state.held)) return
+    // A document brings its own settings; those Python holds now are newer.
+    if (msg?.cmd === "__replay__") {
+      msg = { ...msg, _settings: SETTINGS.map(([jsName, pyName]) => [jsName, model.get(pyName)]) }
+    }
+    // Read now: Python empties the slots once the command is acknowledged.
+    if (msg?._slots) {
+      try { msg = { ...msg, args: readSlots(msg.args) } }
+      catch (err) { msg = { ...msg, _unread: err } }
+    }
+    if (!state.held) return cmdHandler(msg)
+    if (msg?.cmd !== "__replay__") return state.held.push(msg)
+    clearInterval(state.asking)
+    const held = state.held
+    state.held = null
+    cmdHandler(msg)
+    for (const m of held) {
+      if (!m._kept) cmdHandler(m)
+      // The replay answers this, unless a later command undid it.
+      else if (m.req_id) cmdHandler({ cmd: "__ready__", req_id: m.req_id, _kept: m._kept })
+    }
   }
   const inboxHandler = () => {
     const inbox = model.get("_msg_inbox")
@@ -681,7 +768,7 @@ async function initialize({ model }) {
       const seq = item && typeof item.seq === "number" ? item.seq : null
       if (seq === null || seq <= state.lastInboxSeq) continue
       state.lastInboxSeq = seq
-      cmdHandler(item.body)
+      receive(item.body)
       if (seq > highest) highest = seq
     }
     // Ack drained items so Python can prune binary payloads from
@@ -828,14 +915,34 @@ async function initialize({ model }) {
     if (state.box) state.box.style.height = model.get("height") + "px"
   }
   model.on("change:height", heightHandler)
+  // While the viewer has focus it keeps JupyterLab's shortcuts, many of them
+  // single letters, from seeing the keys. JupyterLab listens before we can.
+  state.listenForKeys = () => {
+    if (!state.box) return
+    for (const [name, value] of [["tabindex", "0"], ["data-lm-suppress-shortcuts", "true"]]) {
+      if (model.get("key_events")?.length) state.box.setAttribute(name, value)
+      else state.box.removeAttribute(name)
+    }
+  }
+  model.on("change:key_events", state.listenForKeys)
+  state.keyHandler = (e) => {
+    if (!model.get("key_events")?.includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (!subscribedEvents?.has("keyDown")) return
+    const { key, shiftKey, ctrlKey, altKey, metaKey } = e
+    sendToPython({ kind: "event", name: "keyDown", detail: { key, shiftKey, ctrlKey, altKey, metaKey } })
+  }
 
   // Cleanup on widget disposal.
   return () => {
     clearInterval(colabPoll)
-    state.awaited.clear()
+    clearInterval(state.asking)
+    state.waiting = []
     model.off("change:_msg_inbox", inboxHandler)
     model.off("change:_subscribed_events", subHandler)
     model.off("change:height", heightHandler)
+    model.off("change:key_events", state.listenForKeys)
     for (const [pyName, handler] of observers) {
       model.off("change:" + pyName, handler)
     }
@@ -882,7 +989,9 @@ async function render({ model, el }) {
       e.preventDefault()
       e.stopPropagation()
     })
+    box.addEventListener("keydown", state.keyHandler)
     state.box = box
+    state.listenForKeys()
   }
   el.appendChild(state.box)
   state.views.push(el)
@@ -901,7 +1010,7 @@ async function render({ model, el }) {
       if (ok) state.mountedResolve?.()
       else {
         state.released = true
-        state.awaited.forEach(state.failIfClosed)
+        state.waiting.forEach(state.failIfClosed)
       }
       return ok
     })
@@ -921,7 +1030,7 @@ async function render({ model, el }) {
   } catch (err) {
     state.attached = null
     state.attachFailed = true
-    state.awaited.forEach(state.failIfClosed)
+    state.waiting.forEach(state.failIfClosed)
     removeView()
     throw err
   }
@@ -930,21 +1039,12 @@ async function render({ model, el }) {
     refreshLinksTo(model.get("_viewer_id"))
     // A value Python set before display wins: the constructor ignores
     // options it does not know (customData, slideTool, ...).
+    applySettings(nv, SETTINGS.map(([jsName, pyName]) => [jsName, model.get(pyName)]))
+    // A strict value set before display, unless a notification queued it.
     for (const [jsName, pyName] of PROPS_RW) {
       const v = model.get(pyName)
-      // forceDevicePixelRatio is a deprecated alias whose trait goes stale
-      // when Python sets device_pixel_ratio; applied last, it would win.
-      if (v === null || v === undefined || jsName === "forceDevicePixelRatio") continue
-      // A strict value set before display, unless a notification queued it.
-      if (STRICT_PROPS.has(jsName)) {
-        if (!state.pending[jsName]) state.requestStrict(jsName, v)
-        continue
-      }
-      try {
-        if (JSON.stringify(nv[jsName]) !== JSON.stringify(v)) nv[jsName] = v
-      } catch (err) {
-        console.warn("ipyniivue: failed to set " + jsName + ":", err)
-      }
+      if (v === null || v === undefined || !STRICT_PROPS.has(jsName)) continue
+      if (!state.pending[jsName]) state.requestStrict(jsName, v)
     }
     // Seed Python with NiiVue's actual current values (RW in full, as
     // the change mirror does). fromViewer: a seeded default is not a
@@ -986,7 +1086,7 @@ async function render({ model, el }) {
       state.released = true
       // Commands wait for the next view, as they did for the first.
       state.mountedPromise = new Promise((r) => { state.mountedResolve = r })
-      state.awaited.forEach(state.failIfClosed)
+      state.waiting.forEach(state.failIfClosed)
     }, 1000)
   }
 }

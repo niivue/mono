@@ -98,10 +98,37 @@ nv.load_volumes([
 ```
 
 To add one more image without replacing the others, use
-`nv.add_volume({"url": ...})`. `nv.remove_volume(1)` takes the second image
+`nv.add_volume({"url": ...})`. In both, `url` can also be the bytes of a file,
+with a `name` that tells NiiVue the format:
+
+```python
+nv.add_volume({"url": file_bytes, "name": "stat.nii.gz", "colormap": "warm"})
+```
+
+`nv.remove_volume(1)` takes the second image
 away and `nv.remove_all_volumes()` clears them all. See
 [Overlays and thresholds](/guide/overlays/) for thresholds and colormap
 types.
+
+To browse a list of images, call `add_volume_from_url` or `load_volumes` for
+each. If you step faster than they load, those not yet started are skipped,
+unless a command sent in between needs them, such as `download_bitmap`.
+Changing how an image looks, as `set_volume` does, is fine.
+
+## matplotlib colormaps
+
+```python
+import matplotlib
+
+cmap = matplotlib.colormaps["coolwarm"]
+nv.add_volume_from_url(url, colormap=cmap, diverging=True, cal_min=2.3, cal_max=6)
+nv.is_colorbar_visible = True
+nv.is_colorbar_diverging = True
+```
+
+`diverging=True` splits the colormap at its middle, one half for values above
+`cal_min` and one for those below `-cal_min`. `is_colorbar_diverging` then
+draws one colorbar for both, gray where values are hidden.
 
 ## Stepping through a 4D image
 
@@ -127,6 +154,19 @@ nv.add_mesh_from_url(
 versions, and `load_meshes` loads a list. Meshes and volumes are kept
 apart: loading a mesh replaces the other meshes but leaves the images, so a
 brain surface can sit inside a scan.
+
+From arrays, with one value per vertex for each layer (this needs NumPy):
+
+```python
+nv.add_mesh_from_arrays(vertices, faces, layers=[
+    {"values": sulc, "colormap": "gray", "opacity": 0.7},
+    {"values": stat, "colormap": "warm", "cal_min": 2.3, "cal_max": 6},
+])
+nv.set_mesh_layer_values(0, 1, other_stat)
+```
+
+`set_mesh_layer_values` replaces the values of one layer, here the second one
+of the first mesh, without sending the mesh again.
 
 To change a mesh after it loads, pass its number and the options to change:
 

@@ -33,6 +33,34 @@ names are in `ipyniivue.NIIVUE_EVENT_NAMES`; a name that is not in the list
 raises `ValueError`. If a callback raises, the traceback is printed and the
 viewer carries on.
 
+`pointerUp` and `doubleClick` fire anywhere in the viewer. Their `hit` says
+which tile was under the pointer (`tileIndex`, `sliceType`, `isRender`), or is
+`None` outside all tiles.
+
+## Responding to keys
+
+```python
+nv.key_events = ["s", "n", "ArrowRight"]
+nv.on("keyDown", lambda detail: print(detail["key"], detail["shiftKey"]))
+```
+
+Click the viewer first: it sends keys only while it has focus. The keys you
+list do not reach the notebook, and while the viewer has focus JupyterLab's
+shortcuts are off. Names are as in JavaScript, so Shift+S is `"S"`: list it
+too if you want it.
+
+## When a load fails
+
+```python
+nv.on("loadError", lambda detail: print(detail["name"], detail["message"]))
+```
+
+`source` is the NiiVue method that failed, such as `loadVolumes`. Without a
+callback the error is printed to the kernel's error output. Items a document
+could not load are in the `errors` of `documentLoaded` instead.
+
+## Keep events small
+
 Events travel from the browser to Python over the notebook connection, so
 keep them for things that happen now and then, like clicks. Large arrays in
 an event arrive as `None`. To control the viewer, send commands from Python
@@ -90,6 +118,19 @@ The browser downloads a PNG of the viewer. It waits for any load sent before
 it, so it can follow `add_volume_from_url` straight away. The pixels come
 from the browser, so running a notebook without one, for example with
 `jupyter nbconvert --execute`, saves nothing.
+
+## Saving a web page
+
+```python
+nv.to_html("brain.html")
+```
+
+This writes one file that shows the viewer in any browser, without Python. It
+needs no browser to make, so it works in scripts and documentation builds.
+The page holds the files Python sent; images loaded by URL are downloaded
+when it opens. Drawings and slide planes are not
+included. Without a file name it only returns the page as a string;
+pass it through `html.escape` for an `<iframe srcdoc>`.
 
 ## Saving the whole scene
 
@@ -151,6 +192,9 @@ task = asyncio.ensure_future(nv.get_descriptives({"isDrawingMask": True}))
 stats = task.result()
 print(stats["mean"], stats["volumeML"])
 ```
+
+`maxMM` and `minMM` are the positions of the highest and lowest values, so
+`nv.set_crosshair_pos(stats["maxMM"])` goes to the peak.
 
 ## Filling in the slices between drawings
 

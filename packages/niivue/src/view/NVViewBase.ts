@@ -1319,7 +1319,8 @@ export abstract class NVViewBase<
         tile.renderOrientation !== undefined || tile.sliceMM !== undefined
       const chRadiusMM =
         tile.space !== 'global3d' &&
-        md.ui.is3DCrosshairVisible &&
+        (md.ui.is3DCrosshairVisible ||
+          tile.axCorSag !== NVConstants.SLICE_TYPE.RENDER) &&
         !isMosaicTile &&
         this.crosshairRenderer.isReady
           ? NVSliceLayout.crosshairRadiusMM(md, tile)

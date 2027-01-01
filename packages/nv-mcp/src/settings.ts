@@ -254,6 +254,10 @@ export const SETTINGS: readonly Setting[] = [
   ),
 
   // Switches for what is drawn
+  bool(
+    'isColorbarDiverging',
+    'Whether a map with a negative colormap gets one colorbar, negative to positive, instead of two.',
+  ),
   bool('is3DCrosshairVisible', 'Whether the crosshair is drawn in the render.'),
   bool(
     'isCrossLinesVisible',

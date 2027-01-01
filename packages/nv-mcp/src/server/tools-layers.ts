@@ -60,6 +60,10 @@ const LAYER_FIELDS = {
     .describe(
       'Whether values under cal_min are left unpainted. Only affects min-to-max layers, such as FreeSurfer curvature.',
     ),
+  zero_transparent: z
+    .boolean()
+    .optional()
+    .describe('Whether values of exactly 0 (no data) are left unpainted.'),
   additive: z
     .boolean()
     .optional()

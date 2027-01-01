@@ -452,6 +452,7 @@ export const LAYOUT_DEFAULTS: LayoutConfig = {
 
 export const UI_DEFAULTS: UIConfig = {
   isColorbarVisible: false,
+  isColorbarDiverging: false,
   isOrientCubeVisible: true,
   isOrientationTextVisible: true,
   orientationTextPosition: 'edges',

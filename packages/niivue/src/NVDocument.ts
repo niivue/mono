@@ -222,6 +222,7 @@ export type NVDocumentMeshLayer = {
   colormapType?: number
   isTransparentBelowCalMin?: boolean
   isTransparentAboveCalMax?: boolean
+  isZeroTransparent?: boolean
   isAdditiveBlend?: boolean
   nFrame4D?: number
   frame4D?: number

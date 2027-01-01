@@ -1,4 +1,3 @@
-import * as NVCmaps from '@/cmap/NVCmaps'
 import { loadImageElement } from '@/NVLoader'
 import {
   GRAD_EPS,
@@ -186,14 +185,6 @@ export async function lutBytes2texture(
     )
     return device.queue.onSubmittedWorkDone()
   })
-}
-
-export async function lut2texture(
-  device: GPUDevice,
-  lutName: string,
-  invert = false,
-): Promise<GPUTexture> {
-  return lutBytes2texture(device, NVCmaps.lutrgba8(lutName, invert))
 }
 
 export async function bitmap2texture(

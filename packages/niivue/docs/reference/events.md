@@ -137,6 +137,12 @@ Fired on every pointer release over the canvas.
 | `x` | `number` | Pointer X offset on canvas |
 | `y` | `number` | Pointer Y offset on canvas |
 | `button` | `number` | Mouse button (0=left, 1=middle, 2=right) |
+| `hit` | `ViewHitTest \| null` | The tile under the pointer, as `hitTest` returns it; null when there is none |
+
+`x` and `y` are CSS pixels, while `hitTest` takes backing-store pixels: use `hit` rather than passing them on.
+
+#### `doubleClick`
+Fired on a double-click over the canvas, after its second `pointerUp`, with the same fields.
 
 #### `legendLabelClick`
 Fired when a legend entry is clicked, after the crosshair moves to its centroid. A swatch click that toggles visibility (`isLegendToggleEnabled`) does not fire it.

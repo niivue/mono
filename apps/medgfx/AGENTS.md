@@ -352,8 +352,7 @@ a synchronized group, so anything inside it is compiled into the appex.
   for a volume and wrong for geometry: the crosshair marks a slice position that
   does not exist and shows as red stubs through the surface, and `meshXRay`
   redraws the mesh over itself with depth testing disabled, washing out surfaces
-  and desaturating tract colour. Safe to clear there *only* because that branch
-  has no 2D tiles — `is3DCrosshairVisible` gates every crosshair, not just 3D.
+  and desaturating tract colour.
 - **`.nvd` previews only what the document embeds.** `renderScene` passes
   `loadDocument` a `resolveUrl` that refuses every URL, so a linked volume,
   linked mesh or thumbnail is never requested: a web link would tell the

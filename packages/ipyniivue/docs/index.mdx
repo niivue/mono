@@ -116,6 +116,9 @@ NiiVue's camelCase names:
 nv.set_volume(0, {"colormap": "hot", "calMin": 40})
 ```
 
+For the options `colormap` and `colormapNegative` you can also pass a
+[matplotlib colormap](/packages/ipyniivue/loading/#matplotlib-colormaps).
+
 The `add_volume_from_...` and `add_mesh_from_...` helpers are the
 exception: they take NiiVue's options as snake case keyword arguments and
 convert them for you.
@@ -189,15 +192,21 @@ To stay on version 2, install `"ipyniivue<3"`. Version 3 is a new API:
 | `nv.set_slice_type(SliceType.RENDER)` | `nv.slice_type = SliceType.RENDER` |
 | `nv.on_location_change(callback)` | `nv.on("locationChange", callback)` |
 | `nv.save_scene("a.png")` | `nv.download_bitmap("a.png")` |
-| `nv.save_html("a.html")` | No equivalent; `nv.save_document("a.nvd")` keeps the scene |
+| `nv.save_html("a.html")` | `nv.to_html("a.html")` |
 
 ## When something does not work
 
-- **The viewer stays empty after loading a URL.** The browser downloads the
-  file, not Python, so the URL has to work from the browser. The reason
-  shows in the browser's developer console.
-- **A local file or array does not show up.** ipyniivue prints the reason
-  to the kernel's error output, on a line starting with `[ipyniivue]`.
+- **An image does not show up.** ipyniivue prints the reason to the kernel's
+  error output, on a line starting with `[ipyniivue]`. A URL has to work from
+  the browser, which downloads the file, not Python. To act on a failure in
+  code, see [When a load fails](/packages/ipyniivue/results/#when-a-load-fails).
+- **Something is missing after you reload the page.** The viewer comes back
+  with its settings and with the images, meshes and changes Python sent.
+  Drawings, slide planes, and anything
+  loaded or moved with the mouse are gone. Python keeps the files for this;
+  to step through many, use `load_volumes`, as `load_image` keeps them all.
+  `NiiVue(keep_scene=False)` saves that memory, and the viewer then comes back
+  without images and has no `to_html`.
 - **A cell with `await` never finishes.** The answer it waits for can only
   arrive after the cell ends. Interrupt the kernel and start the request as
   a task instead, as

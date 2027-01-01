@@ -662,7 +662,7 @@
       },
       "hasGetter": true,
       "hasSetter": true,
-      "doc": null
+      "doc": "Whether the 3D render draws the crosshair. Slices keep theirs; set\n`crosshairWidth` to 0 to hide it there too."
     },
     {
       "jsName": "isAnnotationDrawn",
@@ -685,6 +685,17 @@
       "hasGetter": true,
       "hasSetter": true,
       "doc": null
+    },
+    {
+      "jsName": "isColorbarDiverging",
+      "pyName": "is_colorbar_diverging",
+      "tsType": "boolean",
+      "pyTraitlet": {
+        "kind": "Bool"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "Draw the colorbar of a volume or mesh layer that has a negative colormap as\none bar, from negative to positive, with the values the threshold hides in\ngray. Off draws two bars, positive first."
     },
     {
       "jsName": "isColorbarVisible",
@@ -2895,7 +2906,7 @@
       ],
       "returns": "DescriptiveStats | null",
       "doc": "Region-of-interest statistics for a loaded volume.\n\nValues are calibrated (`scl_slope`/`scl_inter` applied) and non-finite\nvoxels are excluded. Statistics use the target volume's own samples on its\nown grid, never the resliced display copy. A mask (or the drawing) on\nanother grid is looked up at each target voxel centre through both\naffines (nearest neighbour, so labels stay exact); target voxels outside\nit are excluded.",
-      "returnsDoc": "the statistics, or `null` when the volume has no data, a mask\nindex is out of bounds, a label list is empty, or a mask on another grid\nhas no affine"
+      "returnsDoc": "the statistics, with `minMM` and `maxMM` the world positions of the\nextremes, or `null` when the volume has no data, a mask\nindex is out of bounds, a label list is empty, or a mask on another grid\nhas no affine"
     },
     {
       "jsName": "getFrame4D",
@@ -5301,6 +5312,12 @@
       "pyName": "document_loaded",
       "detailType": "DocumentLoadedDetail",
       "doc": null
+    },
+    {
+      "jsName": "doubleClick",
+      "pyName": "double_click",
+      "detailType": "PointerUpDetail",
+      "doc": "After the second pointerUp of a double-click."
     },
     {
       "jsName": "dragRelease",

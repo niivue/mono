@@ -495,6 +495,15 @@ export type ColorbarInfo = {
   isNegative?: boolean
   /** Draw the colormap reversed, matching a volume's `isColormapInverted`. */
   isInverted?: boolean
+  /**
+   * One bar for a signed map: `colormapName` above zero, this below. Values
+   * inside `hidden` are gray; each colormap starts at its `start` magnitude.
+   */
+  diverging?: {
+    colormapNegative: string
+    hidden: [number, number]
+    start: [number, number]
+  }
 }
 
 // ============================================================
@@ -558,6 +567,8 @@ export type NVMeshLayer = {
   isTransparentBelowCalMin: boolean
   /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Ignored by label layers. Default: false. */
   isTransparentAboveCalMax: boolean
+  /** Whether a value of exactly 0 (no data, in a masked map) is transparent, whatever the window. Ignored by label layers. Default: false. */
+  isZeroTransparent?: boolean
   /** Whether to use additive blending instead of alpha blending */
   isAdditiveBlend: boolean
   /** Whether to show colorbar for this layer */
@@ -917,6 +928,8 @@ export type RulerUnits = 'auto' | 'nm' | 'um' | 'mm' | 'cm'
 /** UI config: visual chrome (colorbars, orient, fonts, crosshair appearance, measurements) */
 export type UIConfig = {
   isColorbarVisible: boolean
+  /** One bar per signed map, not two. */
+  isColorbarDiverging: boolean
   isOrientCubeVisible: boolean
   isOrientationTextVisible: boolean
   /**
@@ -1607,6 +1620,8 @@ export type NiiVueOptions = {
 
   // UI
   isColorbarVisible?: boolean
+  /** One bar per signed map, not two (default: false) */
+  isColorbarDiverging?: boolean
   isOrientCubeVisible?: boolean
   isOrientationTextVisible?: boolean
   orientationTextPosition?: OrientationTextPosition
@@ -2022,6 +2037,8 @@ export type MeshLayerFromUrlOptions = {
   isTransparentBelowCalMin?: boolean
   /** Whether values beyond calMax (or calMaxNeg) are transparent (true) or clamped to the last color (false). Ignored by label layers. Default: false. */
   isTransparentAboveCalMax?: boolean
+  /** Whether a value of exactly 0 is transparent, whatever the window. Ignored by label layers. Default: false. */
+  isZeroTransparent?: boolean
   /** Whether to use additive blending */
   isAdditiveBlend?: boolean
   /** Outline width */

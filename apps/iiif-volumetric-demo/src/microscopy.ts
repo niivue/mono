@@ -649,7 +649,7 @@ async function main(): Promise<void> {
   await nv.attachToCanvas(els.canvas)
   markBackendInUse(nv.backend ?? 'webgl2')
   registerAllenColormaps(nv)
-  nv.is3DCrosshairVisible = false
+  nv.crosshairWidth = 0
   nv.isOrientCubeVisible = false
   nv.isOrientationTextVisible = false
   home = { azimuth: nv.azimuth, elevation: nv.elevation }

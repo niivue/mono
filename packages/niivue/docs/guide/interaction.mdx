@@ -142,7 +142,8 @@ The events you will use most:
   `mmLength`.
 - `annotationChanged`: a measurement or angle finished (action `draw`; its
   `stats.length` or `stats.angle`), or another annotation change.
-- `pointerUp`: any button release, with canvas `x`, `y` and `button`.
+- `pointerUp`: any button release, with canvas `x`, `y`, `button` and `hit`, the
+  tile under the pointer. `doubleClick` has the same fields.
 - `sliceTypeChange`, `azimuthElevationChange`, `clipPlaneChange` and
   `frameChange`: the view or 4D frame changed.
 - `volumeLoaded`, `meshLoaded`, `volumeRemoved` and `meshRemoved`: the scene

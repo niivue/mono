@@ -47,6 +47,7 @@ export const MESH_LAYER_DISPLAY_KEYS = [
   'colormapType',
   'isTransparentBelowCalMin',
   'isTransparentAboveCalMax',
+  'isZeroTransparent',
   'isAdditiveBlend',
   'nFrame4D',
   'frame4D',

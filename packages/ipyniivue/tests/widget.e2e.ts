@@ -2,27 +2,34 @@
 // frontend would: two viewers sharing one module (marimo does that; Jupyter
 // imports the module once per viewer). No Python, no network.
 import { deepStrictEqual, ok } from 'node:assert'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { chromium } from '@playwright/test'
 import { defaultLaunchOptions } from '../../niivue/e2e/launchOptions'
 import { syntheticVolume } from '../../niivue/e2e/syntheticVolume'
 
-const page_ = `<!doctype html><div id="a"></div><div id="b"></div><div id="a2"></div>
+const page_ = `<!doctype html><div id="a"></div><div id="b"></div><div id="a2"></div><div id="c"></div>
 <script type="module">
 import widget from '/widget.js'
 const file = (${syntheticVolume})()
 const bytes = new DataView(await file.arrayBuffer())
-async function viewer(id, height) {
+const scene = [[{ name: file.name, url: { __ipyniivue_slot__: '_slot_1', name: file.name } }]]
+async function viewer(id, height, reloaded = false) {
   const values = {
     _anywidget_id: 'ipyniivue.widget.NiiVue', _viewer_id: id, height,
-    backend: 'webgl2', _subscribed_events: [], _msg_inbox: [], _slot_1: bytes,
+    backend: 'webgl2', _subscribed_events: ['keyDown'], _msg_inbox: [], _slot_1: bytes,
+    _msg_inbox_ack: reloaded ? 1 : 0, key_events: ['s'],
   }
   const handlers = {}
   const waiting = {}
+  const sent = []
   const model = {
     get: (k) => values[k] ?? null,
     set(k, v) {
       values[k] = v
-      if (k === '_msg_outbox') for (const m of v) waiting[m.body.req_id]?.(m.body)
+      if (k !== '_msg_outbox') return
+      for (const m of v) waiting[m.body.req_id]?.(m.body)
+      sent.push(v.at(-1).body)
     },
     save_changes() {},
     on: (e, h) => { handlers[e] = h },
@@ -37,12 +44,20 @@ async function viewer(id, height) {
   await widget.initialize({ model })
   const show = (at = id) => widget.render({ model, el: document.getElementById(at) })
   const hide = await show()
-  const loaded = await call('__add_volume_from_bytes', [file.name, {}], { _slot: '_slot_1' })
-  if (!loaded.ok) throw new Error(loaded.error)
-  return { call, show, hide }
+  const _slots = ['_slot_1']
+  if (reloaded) {
+    const { page } = sent.find((m) => m.kind === 'replay')
+    call('__replay__', [{ cmd: 'loadVolumes', args: scene }], { _slots, _page: page, req_id: undefined })
+    await call('__ready__', [])
+  } else {
+    const loaded = await call('loadVolumes', scene, { _slots })
+    if (!loaded.ok) throw new Error(loaded.error)
+  }
+  return { call, show, hide, sent }
 }
 window.a = await viewer('a', 300)
 window.b = await viewer('b', 200)
+window.reload = async () => { window.c = await viewer('c', 250, true) }
 window.ready = true
 </script>`
 
@@ -71,8 +86,13 @@ try {
       throw new Error(`${errors.join('\n')}\n${e}`)
     })
 
-  const check = async (id: string, height: number) => {
-    const canvas = page.locator(`#${id} canvas`)
+  const check = async (
+    id: string,
+    height: number,
+    canvas = page.locator(`#${id} canvas`),
+  ) => {
+    await canvas.waitFor()
+    await page.waitForTimeout(500)
     deepStrictEqual((await canvas.boundingBox())?.height, height)
     // The volume is mid-grey to white on black; labels alone cover far less.
     const png = (await canvas.screenshot()).toString('base64')
@@ -146,6 +166,69 @@ try {
     deepStrictEqual(await page.evaluate('a.saved.then((r) => r.ok)'), true)
     await page.waitForTimeout(500)
     await check('a', 300)
+  }
+
+  // A page that starts after the commands were taken asks for the scene.
+  await page.evaluate('reload()')
+  await check('c', 250)
+
+  // Only the keys asked for, and only with focus, reach Python and not the page.
+  await page.locator('#c canvas').click()
+  const keys = (await page.evaluate(`(async () => {
+    const leaked = []
+    document.addEventListener('keydown', (e) => leaked.push(e.key))
+    const press = (at, key) => at.dispatchEvent(
+      new KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true, cancelable: true }))
+    const box = document.querySelector('#c canvas').parentElement
+    press(document.activeElement, 's')
+    press(box, 'x')
+    press(document.body, 's')
+    const sent = c.sent.filter((m) => m.name === 'keyDown').map((m) => m.detail)
+    return { focused: document.activeElement === box, leaked, sent }
+  })()`)) as unknown
+  deepStrictEqual(keys, {
+    focused: true,
+    leaked: ['x', 's'],
+    sent: [
+      {
+        key: 's',
+        shiftKey: true,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+      },
+    ],
+  })
+
+  // Python writes a page that works from disk and in an iframe, offline.
+  const dir = mkdtempSync(`${tmpdir()}/ipyniivue-`)
+  try {
+    const python = Bun.spawnSync(
+      ['pixi', 'run', '-e', 'dev', 'python', 'tests/export_page.py', dir],
+      { cwd: `${import.meta.dir}/..`, stderr: 'inherit' },
+    )
+    deepStrictEqual(python.exitCode, 0)
+    for (const name of ['page', 'framed']) {
+      const exported = await browser.newPage()
+      exported.on('pageerror', (e) => errors.push(`${name}: ${e}`))
+      exported.on('console', (m) => {
+        if (m.type() === 'error') errors.push(`${name}: ${m.text()}`)
+      })
+      await exported.goto(`file://${dir}/${name}.html`)
+      const frame = name === 'page' ? exported : exported.frameLocator('iframe')
+      await check(name, 300, frame.locator('#viewer canvas'))
+      await exported.close()
+    }
+    await page.goto(`file://${dir}/probe.html`)
+    await page.waitForFunction('window.y')
+    deepStrictEqual(await page.evaluate('window.y'), [
+      -Infinity,
+      Infinity,
+      NaN,
+      '-Infinity',
+    ])
+  } finally {
+    rmSync(dir, { recursive: true })
   }
   deepStrictEqual(errors, [])
   console.log('ipyniivue widget e2e: ok')

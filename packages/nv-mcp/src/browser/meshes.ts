@@ -220,6 +220,7 @@ function layerFields(params: Params): MeshLayerUpdate {
     'isTransparentBelowCalMin',
     flag(params, 'transparent_below_cal_min'),
   )
+  put(update, 'isZeroTransparent', flag(params, 'zero_transparent'))
   put(update, 'isAdditiveBlend', flag(params, 'additive'))
   put(update, 'outlineWidth', number(params, 'outline_width'))
   if (

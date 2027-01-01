@@ -14,7 +14,7 @@ const SLIDER_TO_FONT_SCALE = 0.04
 const SAMPLE = 'Sphinx of black quartz, judge my vow\n5 µm 5 μm ±1° mm¹ mm² mm³'
 const nv1 = new NiiVue({ placeholderText: SAMPLE })
 nv1.sliceType = SLICE_TYPE.AXIAL
-nv1.is3DCrosshairVisible = false
+nv1.crosshairWidth = 0
 await nv1.attachToCanvas(gl1)
 webgpuCheck.onclick = function () {
   nv1.reinitializeView({ backend: this.checked ? 'webgpu' : 'webgl2' })

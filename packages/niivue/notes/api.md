@@ -122,7 +122,7 @@ values, however far: check `distanceMM`.
 `sliceType`, `mosaicString`, `showRender`, `multiplanarType`, `heroFraction`, `heroSliceType`, `heroPosition`, `isEqualSize`, `isMosaicCentered`, `tileMargin`, `layoutInset`, `isRadiological`, `isSagittalNoseLeft`, `sliceAlignment`, `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`, `isSingleViewFillCanvas`
 
 **UI** (no prefix -- delegate to `model.ui`):
-`isColorbarVisible`, `isOrientCubeVisible`, `sliceCompassSize`, `isOrientationTextVisible`, `orientationTextPosition`, `is3DCrosshairVisible`, `isGraphVisible`, `isRulerVisible`, `isCrossLinesVisible`, `isLegendVisible`, `isMeasureUnitsVisible`, `isThumbnailVisible`, `thumbnailUrl`, `placeholderText`, `crosshairColor`, `crosshairGap`, `crosshairWidth`, `fontColor`, `fontScale`, `fontMinSize`, `selectionBoxColor`, `measureLineColor`, `measureTextColor`, `rulerWidth`, `rulerTickWidth`, `rulerTickLength`, `rulerTickGap`, `rulerLabelStyle` (`'boxed'` default, `'along'`), `rulerFontSize`, `rulerUnits` (`'auto'` default, `'nm'`, `'um'`, `'mm'`, `'cm'`; `global3d` tiles draw no ruler, so ignore it), `graphNormalizeValues`, `graphIsRangeCalMinMax`
+`isColorbarVisible`, `isColorbarDiverging` (one bar per signed map), `isOrientCubeVisible`, `sliceCompassSize`, `isOrientationTextVisible`, `orientationTextPosition`, `is3DCrosshairVisible` (render tiles only; `crosshairWidth` 0 hides it everywhere), `isGraphVisible`, `isRulerVisible`, `isCrossLinesVisible`, `isLegendVisible`, `isMeasureUnitsVisible`, `isThumbnailVisible`, `thumbnailUrl`, `placeholderText`, `crosshairColor`, `crosshairGap`, `crosshairWidth`, `fontColor`, `fontScale`, `fontMinSize`, `selectionBoxColor`, `measureLineColor`, `measureTextColor`, `rulerWidth`, `rulerTickWidth`, `rulerTickLength`, `rulerTickGap`, `rulerLabelStyle` (`'boxed'` default, `'along'`), `rulerFontSize`, `rulerUnits` (`'auto'` default, `'nm'`, `'um'`, `'mm'`, `'cm'`; `global3d` tiles draw no ruler, so ignore it), `graphNormalizeValues`, `graphIsRangeCalMinMax`
 
 **Volume** (prefix `volume` -- delegate to `model.volume`):
 `volumeIllumination`, `volumeRenderMode`, `volumeCinematic`, `volumeOutlineWidth`, `volumeCheckerboardSize`, `volumeIsCheckerboardSwapped`, `volumeAlphaShader`, `volumeIsBackgroundMasking`, `volumeIsAlphaClipDark`, `volumeIsNearestInterpolation`, `volumeIsV1SliceShader`, `volumeOverlayAlphaBlend`, `volumeOverlayColorBlend`, `volumeMatcap`, `volumeOpacityCorrection`, `volumePaqdUniforms`
@@ -344,7 +344,7 @@ Used by `loadMeshes()`, `addMesh()`, and `setMesh()`:
 ### Layer Options
 Used by `addMeshLayer()` and `setMeshLayerProperty()`:
 - Display: `calMin`, `calMax`, `calMinNeg`, `calMaxNeg`, `colormap`, `colormapNegative`, `colormapType`
-- Behavior: `isTransparentBelowCalMin`, `isTransparentAboveCalMax`, `isAdditiveBlend`, `isColormapInverted`, `opacity`
+- Behavior: `isTransparentBelowCalMin`, `isTransparentAboveCalMax`, `isZeroTransparent`, `isAdditiveBlend`, `isColormapInverted`, `opacity`
 - UI: `isColorbarVisible`, `outlineWidth`
 - Labels: `hiddenLabels` (their triangles are removed), `isHiddenLabelCulled` (default true, false for `.label` label layers; false shows the mesh colour beneath instead)
 

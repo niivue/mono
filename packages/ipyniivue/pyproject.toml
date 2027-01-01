@@ -1,6 +1,6 @@
 [project]
 name = "ipyniivue"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 description = "View medical images, meshes and tractography in Python notebooks with NiiVue."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -35,9 +35,10 @@ dev = [
   "ruff>=0.6",
   "mypy>=1.10",
 ]
-# For `add_volume_from_array`, which imports nibabel only when called.
+# For the `*_from_array*` methods, which import these only when called.
 arrays = [
   "nibabel>=5.0",
+  "numpy>=1.22",
 ]
 # Everything the notebooks in `examples/` need.
 examples = [
@@ -101,6 +102,7 @@ mypy = ">=1.10"
 # Python build frontend used by the Nx `build` target.
 python-build = ">=1.2"
 hatchling = ">=1.25"
+numpy = ">=1.22"
 
 [tool.pixi.feature.notebook.dependencies]
 # Jupyter stack for the `smoke` and `lab` tasks only, kept out of `dev` so CI

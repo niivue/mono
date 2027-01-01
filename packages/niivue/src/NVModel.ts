@@ -541,6 +541,7 @@ export default class NVModel {
         colormap?: string
         colormapNegative?: string
         colormapType?: number
+        isTransparentBelowCalMin?: boolean
         calMin: number
         calMax: number
         calMinNeg?: number
@@ -551,31 +552,49 @@ export default class NVModel {
       defaultType: number,
       isVolume: boolean,
     ) => {
-      const isZeroBased =
-        (src.colormapType ?? defaultType) !== COLORMAP_TYPE.MIN_TO_MAX
-      const inv = isVolume ? { isInverted: src.isColormapInverted } : {}
+      const type = src.colormapType ?? defaultType
+      const isZeroBased = type !== COLORMAP_TYPE.MIN_TO_MAX
+      const isInverted = src.isColormapInverted
+      const [negThresh, negMaxColor] = resolveNegativeRange(
+        src.calMin,
+        src.calMax,
+        src.calMinNeg as number,
+        src.calMaxNeg as number,
+        isVolume,
+      )
+      if (src.colormapNegative && this.ui.isColorbarDiverging) {
+        // Translucent and clamped values below the threshold are still drawn
+        const isHidden = isZeroBased
+          ? type === COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN
+          : src.isTransparentBelowCalMin !== false
+        bars.push({
+          colormapName: src.colormap ?? defaultColormap,
+          min: -negMaxColor,
+          max: src.calMax,
+          diverging: {
+            colormapNegative: src.colormapNegative,
+            hidden: isHidden ? [-negThresh, src.calMin] : [0, 0],
+            start: isZeroBased ? [0, 0] : [negThresh, src.calMin],
+          },
+          isInverted,
+        })
+        return
+      }
       bars.push({
         colormapName: src.colormap ?? defaultColormap,
         min: isZeroBased ? 0 : src.calMin,
         max: src.calMax,
         thresholdMin: isZeroBased ? src.calMin : undefined,
-        ...inv,
+        isInverted,
       })
       if (src.colormapNegative) {
-        const [negThresh, negMaxColor] = resolveNegativeRange(
-          src.calMin,
-          src.calMax,
-          src.calMinNeg as number,
-          src.calMaxNeg as number,
-          isVolume,
-        )
         bars.push({
           colormapName: src.colormapNegative,
           min: isZeroBased ? 0 : negThresh,
           max: negMaxColor,
           thresholdMin: isZeroBased ? negThresh : undefined,
           isNegative: true,
-          ...inv,
+          isInverted,
         })
       }
     }

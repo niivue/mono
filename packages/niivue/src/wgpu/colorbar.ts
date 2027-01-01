@@ -1,5 +1,5 @@
 import type { ColorbarInfo } from '@/NVTypes'
-import { colorbarGridLayout } from '@/view/NVColorbar'
+import { colorbarGridLayout, colorbarLut } from '@/view/NVColorbar'
 import {
   type ColorbarOptions,
   colorbarBarMetrics,
@@ -127,11 +127,7 @@ export class ColorbarRenderer extends NVColorbarRenderer {
     this._colorbarInfos = colorbars
 
     for (const bar of colorbars) {
-      const texture = await wgpu.lut2texture(
-        device,
-        bar.colormapName,
-        bar.isInverted,
-      )
+      const texture = await wgpu.lutBytes2texture(device, colorbarLut(bar))
       const paramsBuffer = device.createBuffer({
         size: 80,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,

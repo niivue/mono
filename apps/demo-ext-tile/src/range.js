@@ -1874,7 +1874,7 @@ const CROSSHAIR_GAP_FRACTION = 0.05
 
 function applyCrosshair() {
   if (!nv) return
-  nv.is3DCrosshairVisible = els.crosshair.checked
+  nv.crosshairWidth = els.crosshair.checked ? 2 : 0
   const { extentsMin: lo, extentsMax: hi } = nv.model
   // Guarded: extents are only populated once something is loaded, and a degenerate
   // (zero-span) scene would collapse the crosshair to nothing. Leave the current

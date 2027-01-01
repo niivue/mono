@@ -1,6 +1,5 @@
-import * as NVCmaps from '@/cmap/NVCmaps'
 import type { ColorbarInfo } from '@/NVTypes'
-import { colorbarGridLayout } from '@/view/NVColorbar'
+import { colorbarGridLayout, colorbarLut } from '@/view/NVColorbar'
 import {
   type ColorbarOptions,
   colorbarBarMetrics,
@@ -56,7 +55,7 @@ export class ColorbarRenderer extends NVColorbarRenderer {
 
     // Create one texture per colormap
     for (const info of colorbars) {
-      const lutData = NVCmaps.lutrgba8(info.colormapName, info.isInverted)
+      const lutData = colorbarLut(info)
       const tex = gl.createTexture()
       if (!tex) continue
       gl.bindTexture(gl.TEXTURE_2D, tex)

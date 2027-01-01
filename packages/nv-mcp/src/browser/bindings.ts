@@ -362,6 +362,7 @@ const LAYER_PROPS: Record<
     field: 'isTransparentBelowCalMin',
     shape: 'boolean',
   },
+  zero_transparent: { field: 'isZeroTransparent', shape: 'boolean' },
   additive: { field: 'isAdditiveBlend', shape: 'boolean' },
   outline_width: {
     field: 'outlineWidth',

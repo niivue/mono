@@ -640,6 +640,8 @@ const buildResult = await Bun.build({
   entrypoints: [jsTemplatePath],
   target: 'browser',
   format: 'esm',
+  // Every viewer is sent its own copy.
+  minify: true,
 })
 if (!buildResult.success) {
   for (const log of buildResult.logs) console.error(log)
@@ -677,6 +679,12 @@ bundledText = bundledText.replace(assetPattern, (match, name) => {
   const url = dataUrls.get(name)
   return url ? JSON.stringify(url) : match
 })
+if (bundledText.includes('import.meta.url')) {
+  console.error(
+    'widget.js still has an asset URL that a blob: module cannot load',
+  )
+  process.exit(1)
+}
 bundledText = `${bundledText.replace(/[ \t]+$/gm, '').replace(/\n*$/, '')}\n`
 
 await Bun.write(jsBundledPath, bundledText)
@@ -945,7 +953,8 @@ function emitPython(api: ApiDescriptor): string {
   lines.push(`    # JS-to-Python messages, as {seq, body} items: \`model.send()\` from JS
     # does not reliably reach \`on_msg\`. A list, since a frontend may merge
     # several state updates into one. JS drops items up to the ack.
-    _msg_outbox = traitlets.List([]).tag(sync=True)
+    # No echo: ipywidgets would send every reply back to the browser.
+    _msg_outbox = traitlets.List([]).tag(sync=True, echo_update=False)
     _msg_outbox_ack = traitlets.Int(0).tag(sync=True)`)
   lines.push('')
   lines.push('    # Reactive properties (read+write, synced)')
@@ -1864,6 +1873,12 @@ function emitJs(api: ApiDescriptor): string {
   lines.push('    }')
   lines.push('  }')
   lines.push('  const cmdHandler = (msg) => {')
+  lines.push(
+    '    // Read now: Python empties the slot once the command is acknowledged.',
+  )
+  lines.push(
+    '    if (msg?._slot) msg = { ...msg, _bytes: model.get(msg._slot) }',
+  )
   lines.push('    const req = { msg, reqId: msg?.req_id ?? null }')
   lines.push('    if (req.reqId !== null) {')
   lines.push('      state.awaited.add(req)')

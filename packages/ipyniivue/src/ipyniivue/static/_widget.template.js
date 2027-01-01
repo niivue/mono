@@ -660,6 +660,8 @@ async function initialize({ model }) {
     }
   }
   const cmdHandler = (msg) => {
+    // Read now: Python empties the slot once the command is acknowledged.
+    if (msg?._slot) msg = { ...msg, _bytes: model.get(msg._slot) }
     const req = { msg, reqId: msg?.req_id ?? null }
     if (req.reqId !== null) {
       state.awaited.add(req)

@@ -137,7 +137,8 @@ class _GeneratedNiiVue(anywidget.AnyWidget):
     # JS-to-Python messages, as {seq, body} items: `model.send()` from JS
     # does not reliably reach `on_msg`. A list, since a frontend may merge
     # several state updates into one. JS drops items up to the ack.
-    _msg_outbox = traitlets.List([]).tag(sync=True)
+    # No echo: ipywidgets would send every reply back to the browser.
+    _msg_outbox = traitlets.List([]).tag(sync=True, echo_update=False)
     _msg_outbox_ack = traitlets.Int(0).tag(sync=True)
 
     # Reactive properties (read+write, synced)

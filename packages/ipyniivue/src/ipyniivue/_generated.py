@@ -42,6 +42,7 @@ NIIVUE_EVENT_NAMES: frozenset[str] = frozenset({
     "clipPlaneChange",
     "colormapAdded",
     "documentLoaded",
+    "doubleClick",
     "dragRelease",
     "drawingChanged",
     "drawingEnabled",
@@ -65,6 +66,8 @@ NIIVUE_EVENT_NAMES: frozenset[str] = frozenset({
     "volumeOrderChanged",
     "volumeRemoved",
     "volumeUpdated",
+    "keyDown",
+    "loadError",
 })
 
 
@@ -253,11 +256,17 @@ tall, else top. A `ROW` of slices suits the full width, so `'auto'` puts
 the hero above it."""
     hero_slice_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     is_3d_crosshair_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Whether the 3D render draws the crosshair. Slices keep theirs; set
+`crosshairWidth` to 0 to hide it there too."""
     is_annotation_drawn = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """When false, NiiVue's built-in 2D vector-annotation shapes are not drawn, so
 an external overlay can render them from `annotationScreenShapes`. The brush
 cursor and selection handles are unaffected."""
     is_clip_plane_cutaway = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    is_colorbar_diverging = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    """Draw the colorbar of a volume or mesh layer that has a negative colormap as
+one bar, from negative to positive, with the values the threshold hides in
+gray. Off draws two bars, positive first."""
     is_colorbar_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_cross_lines_visible = traitlets.Bool(None, allow_none=True).tag(sync=True)
     is_drag_drop_enabled = traitlets.Bool(None, allow_none=True).tag(sync=True)
@@ -1274,7 +1283,8 @@ and its volumes alive."""
         Returns
         -------
         DescriptiveStats | null
-            the statistics, or `null` when the volume has no data, a mask
+            the statistics, with `minMM` and `maxMM` the world positions of the
+            extremes, or `null` when the volume has no data, a mask
             index is out of bounds, a label list is empty, or a mask on another grid
             has no affine
         """

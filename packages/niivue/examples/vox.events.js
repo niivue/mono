@@ -19,6 +19,7 @@ const CATEGORY = {
   frameChange: 'interaction',
   dragRelease: 'interaction',
   pointerUp: 'interaction',
+  doubleClick: 'interaction',
   annotationChanged: 'interaction',
   volumeLoaded: 'loading',
   meshLoaded: 'loading',
@@ -60,6 +61,7 @@ function formatDetail(name, detail) {
     case 'frameChange':
       return `frame ${detail.frame}`
     case 'pointerUp':
+    case 'doubleClick':
       return `(${detail.x}, ${detail.y}) btn=${detail.button}`
     case 'dragRelease':
       return `${detail.mmLength.toFixed(1)}mm`

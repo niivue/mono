@@ -1,7 +1,32 @@
+import { lutrgba8 } from '@/cmap/NVCmaps'
 import type { ColorbarInfo } from '@/NVTypes'
 import type { BuildTextFn, GlyphBatch } from './NVFont'
 import { estimateFontSize } from './NVUILayout'
 import { calculateTickSpacing, humanize } from './tickSpacing'
+
+const HIDDEN_GRAY = 128
+
+/** The bar's 256 RGBA texels, left to right. */
+export function colorbarLut(info: ColorbarInfo): Uint8ClampedArray {
+  const positive = lutrgba8(info.colormapName, info.isInverted)
+  if (!info.diverging) return positive
+  const { colormapNegative, hidden, start } = info.diverging
+  const negative = lutrgba8(colormapNegative, info.isInverted)
+  const lut = new Uint8ClampedArray(256 * 4).fill(255)
+  for (let i = 0; i < 256; i++) {
+    const v = info.min + ((i + 0.5) / 256) * (info.max - info.min)
+    if (v > hidden[0] && v < hidden[1]) {
+      lut.fill(HIDDEN_GRAY, i * 4, i * 4 + 3)
+      continue
+    }
+    const [source, from, to] =
+      v < 0 ? [negative, start[0], -info.min] : [positive, start[1], info.max]
+    const frac = Math.max(0, Math.min(1, (Math.abs(v) - from) / (to - from)))
+    const k = Math.round(frac * 255) * 4
+    lut.set(source.subarray(k, k + 3), i * 4)
+  }
+  return lut
+}
 
 export function deriveBorderColor(
   backColor: [number, number, number, number],

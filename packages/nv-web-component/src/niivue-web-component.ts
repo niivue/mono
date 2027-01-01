@@ -201,7 +201,7 @@ export class NiivueViewerElement extends LitElement {
   setCrosshairVisible(visible: boolean): void {
     if (this.niivue) {
       this.niivue.isCrossLinesVisible = visible
-      this.niivue.is3DCrosshairVisible = visible
+      this.niivue.crosshairWidth = visible ? 2 : 0
     }
   }
 
@@ -414,7 +414,7 @@ export class NiivueSceneElement extends LitElement {
   setCrosshairVisible(visible: boolean, viewerIndex?: number): void {
     this.forEachTargetViewer(viewerIndex, (niivue) => {
       niivue.isCrossLinesVisible = visible
-      niivue.is3DCrosshairVisible = visible
+      niivue.crosshairWidth = visible ? 2 : 0
     })
   }
 

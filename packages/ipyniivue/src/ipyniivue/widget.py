@@ -12,6 +12,8 @@ Inherits the auto-generated reactive properties and command methods from
     the auto-generated `NIIVUE_EVENT_NAMES` set)
   * Pythonic load helpers (``add_volume_from_url``, ``add_mesh_from_url``)
     that translate snake_case kwargs to NiiVue's camelCase option names
+  * the scene so far, replayed to a page that starts without it and written
+    out by ``to_html()``
   * notes on skipped JS object handles (volumes, meshes, drawingVolume,
     annotations, etc.) and the method-based API to reach them
 """
@@ -22,13 +24,20 @@ import asyncio
 import base64
 import itertools
 import pathlib
+import struct
+import sys
+import traceback
 import uuid
+import zlib
 from collections.abc import Callable, Iterable
 from typing import Any
 
+import anywidget
 import traitlets
 
+from ipyniivue import _export
 from ipyniivue._generated import NIIVUE_EVENT_NAMES, _GeneratedNiiVue
+from ipyniivue._scene import Scene, is_reported, queue_role
 
 _HERE = pathlib.Path(__file__).parent
 _STATIC = _HERE / "static"
@@ -58,6 +67,15 @@ class NiiVue(_GeneratedNiiVue):
     height = traitlets.Int(600, min=1).tag(sync=True)
     """Height of the viewer in pixels. The width follows the notebook."""
 
+    key_events = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    """Keys sent to Python as ``keyDown`` events while the viewer has focus,
+    named as in JavaScript: ``["s", "ArrowLeft"]``. The notebook does not see
+    them."""
+
+    keep_scene = traitlets.Bool(True)
+    """Keep what was loaded, files included, so that a reloaded page and
+    :meth:`to_html` can show it. Set to False to save memory."""
+
     @traitlets.default("_viewer_id")
     def _default_viewer_id(self) -> str:
         return uuid.uuid4().hex
@@ -74,7 +92,9 @@ class NiiVue(_GeneratedNiiVue):
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._req_counter = itertools.count(1)
         self._inbox_counter = itertools.count(1)
-        # Byte slots (see _send_with_buffer) free for reuse, and how many exist.
+        self._scene = Scene()
+        self._colormaps: set[str] = set()
+        # Byte slots (see _pack) free for reuse, and how many exist.
         self._free_slots: list[str] = []
         self._slot_count = 0
         # JS-to-Python: state-update channel via `_msg_outbox`. See the trait's
@@ -101,7 +121,7 @@ class NiiVue(_GeneratedNiiVue):
             last = self._msg_inbox[-1]["seq"] if self._msg_inbox else 0
             if isinstance(content, dict) and last > max(content.get("inbox_seen", last), resent):
                 resent = last
-                slots = [i["body"]["_slot"] for i in self._msg_inbox if "_slot" in i["body"]]
+                slots = [s for i in self._msg_inbox for s in i["body"].get("_slots", [])]
                 self.send_state(["_msg_inbox", *slots])
 
         self.on_msg(_poll_handler)
@@ -126,8 +146,9 @@ class NiiVue(_GeneratedNiiVue):
             if len(pruned) != len(current):
                 self._msg_inbox = pruned
                 for item in current:
-                    slot = item["body"].get("_slot")
-                    if slot and item["seq"] <= ack:
+                    if item["seq"] > ack:
+                        continue
+                    for slot in item["body"].get("_slots", []):
                         setattr(self, slot, b"")
                         self._free_slots.append(slot)
 
@@ -137,36 +158,100 @@ class NiiVue(_GeneratedNiiVue):
     def send(self, content: Any, buffers: list[bytes] | None = None) -> None:
         """Send a widget command through the synced inbox.
 
-        Every Python-to-JS command rides ``_msg_inbox``: ordinary commands
-        as JSON, buffer-carrying commands with the name of the trait that
-        holds the payload (see :meth:`_send_with_buffer`).
+        Every Python-to-JS command rides ``_msg_inbox`` as JSON, with file
+        bytes in traits of their own (see :meth:`_pack`).
         ipywidgets custom messages are dropped if Python sends them before
         the browser view has registered its handler — and demos call
         methods immediately after ``display(nv)`` — so the synced trait is
         what makes that race survivable. The JS side drains any unseen
         sequence numbers once it initializes.
-
-        Raises
-        ------
-        ValueError
-            If a command-shaped ``content`` is passed together with
-            ``buffers``. The inbox channel cannot carry side-channel
-            buffers; binary payloads must use :meth:`_send_with_buffer`,
-            which gives them a trait of their own.
         """
-        if isinstance(content, dict) and isinstance(content.get("cmd"), str):
-            if buffers:
-                msg = (
-                    "send() received buffers for an inbox command. "
-                    "Send binary payloads via _send_with_buffer instead."
-                )
-                raise ValueError(msg)
-            self._msg_inbox = [
-                *self._msg_inbox,
-                {"seq": next(self._inbox_counter), "body": content},
-            ]
+        if not (isinstance(content, dict) and isinstance(content.get("cmd"), str)):
+            super().send(content, buffers=buffers)
             return
-        super().send(content, buffers=buffers)
+        cmd = content["cmd"]
+        args = self._resolve(content.get("args", []))
+        slots: dict[str, bytes] = {}
+        body = {**content, **queue_role(cmd), "args": _pack(args, slots, self._take_slot)}
+        seq = next(self._inbox_counter)
+        if self.keep_scene and self._scene.add(cmd, args, seq):
+            body["_kept"] = True
+            if is_reported(cmd):
+                body["_id"] = seq
+        self._post(seq, body, slots)
+
+    @traitlets.observe("keep_scene")
+    def _forget_scene(self, _change: Any) -> None:
+        self._scene = Scene()
+
+    def _post(self, seq: int, body: dict[str, Any], slots: dict[str, bytes]) -> None:
+        if slots:
+            body["_slots"] = list(slots)
+        for slot, data in slots.items():
+            setattr(self, slot, data)
+        self._msg_inbox = [*self._msg_inbox, {"seq": seq, "body": body}]
+
+    def _take_slot(self) -> str:
+        """Name a free trait for file bytes.
+
+        ipywidgets sends a ``bytes`` trait as a binary buffer, which JS
+        receives as a ``DataView``: no base64, and safe to send before the
+        view exists. Raw ``model.send(buffers=[...])`` is not: it is dropped
+        until the view has registered its handler. The bytes stay out of the
+        inbox because each command sends the whole inbox again until JS
+        acknowledges it, which it cannot do while a cell runs.
+        """
+        if self._free_slots:
+            return self._free_slots.pop()
+        self._slot_count += 1
+        slot = f"_slot_{self._slot_count}"
+        # Created empty: a trait keeps its default for good.
+        self.add_traits(**{slot: traitlets.Bytes().tag(sync=True)})
+        return slot
+
+    def _resolve(self, value: Any) -> Any:
+        """Copy arguments, with colormap objects registered and named."""
+        if isinstance(value, (bytearray, memoryview)):
+            return bytes(value)
+        if isinstance(value, (list, tuple)):
+            return [self._resolve(v) for v in value]
+        if hasattr(value, "tolist"):  # NumPy arrays and numbers
+            return value.tolist()
+        if not isinstance(value, dict):
+            return value
+        out = dict(value)
+        diverging = out.pop("diverging", False)
+        cmap = out.get("colormap")
+        if diverging:
+            if not callable(cmap):
+                raise TypeError("diverging=True needs a matplotlib Colormap as colormap")
+            out["colormap"] = self._register_colormap(cmap, "_pos", 0.5, 1.0)
+            out["colormapNegative"] = self._register_colormap(cmap, "_neg", 0.5, 0.0)
+        for key in ("colormap", "colormapNegative"):
+            if callable(out.get(key)):
+                out[key] = self._register_colormap(out[key])
+        return {k: self._resolve(v) for k, v in out.items()}
+
+    def _register_colormap(
+        self,
+        cmap: Callable[[float], Any],
+        suffix: str = "",
+        start: float = 0.0,
+        stop: float = 1.0,
+    ) -> str:
+        """Send a matplotlib colormap, or half of one, and return its name."""
+        colors = [cmap(start + (stop - start) * i / 255) for i in range(256)]
+        lut = {
+            channel: [round(float(color[i]) * 255) for color in colors]
+            for i, channel in enumerate("RGBA")
+        }
+        # By content: the page's viewers share colormaps, which NiiVue knows by
+        # name alone.
+        name = f"mpl_{getattr(cmap, 'name', 'colormap')}_{zlib.crc32(repr(lut).encode()):08x}"
+        if name not in self._colormaps:
+            self._colormaps.add(name)
+            self.send({"cmd": "addColormap", "args": [name, lut]})
+        return name
 
     # Request/response (used by codegen-emitted async methods)
 
@@ -306,7 +391,7 @@ class NiiVue(_GeneratedNiiVue):
     # into a JS ``File`` happens on the JS side.
     #
     # The bytes ride a synced trait of their own, named by the command (see
-    # :meth:`_send_with_buffer`). That is as cold-start safe as the inbox
+    # :meth:`_take_slot`). That is as cold-start safe as the inbox
     # that carries ordinary commands, so callers do not need to
     # ``await wait_ready()``. For very large volumes, prefer URL
     # ingress so the browser fetches directly.
@@ -374,7 +459,7 @@ class NiiVue(_GeneratedNiiVue):
         >>> nifti_bytes = nib.Nifti1Image(arr, np.eye(4)).to_bytes()
         >>> nv.add_volume_from_bytes("cube.nii", nifti_bytes, colormap="hot")
         """
-        self._add_from_bytes("volume", name, data, opts)
+        self.load_volumes([{**_bytes_opts(opts), "url": data, "name": name}])
 
     def add_volume_from_array(
         self,
@@ -472,39 +557,122 @@ class NiiVue(_GeneratedNiiVue):
         **opts
             NiiVue ``LoadFromUrlParams`` overrides in snake_case.
         """
-        self._add_from_bytes("mesh", name, data, opts)
+        self.load_meshes([{**_bytes_opts(opts), "url": data, "name": name}])
 
-    def _add_from_bytes(self, kind: str, name: str, data: bytes, opts: dict[str, Any]) -> None:
-        if "url" in opts:
-            msg = f"add_{kind}_from_bytes: 'url' is reserved; the bytes are the source"
-            raise TypeError(msg)
-        self._send_with_buffer(f"__add_{kind}_from_bytes", [name, _camel_opts(opts)], data)
-
-    def _send_with_buffer(
+    def add_mesh_from_arrays(
         self,
-        cmd: str,
-        args: list[Any],
-        buffer: bytes,
+        vertices: Any,
+        faces: Any,
+        layers: Iterable[dict[str, Any]] = (),
+        name: str = "mesh.mz3",
+        **opts: Any,
     ) -> None:
-        """Send a command whose payload travels in a synced trait, its slot.
+        """Load a mesh from arrays. Requires :mod:`numpy`.
 
-        ipywidgets sends a ``bytes`` trait as a binary buffer, which JS
-        receives as a ``DataView``: no base64, and safe to send before the
-        view exists. Raw ``model.send(buffers=[...])`` is not: it is dropped
-        until the view has registered its handler. The bytes stay out of the
-        inbox because each command sends the whole inbox again until JS
-        acknowledges it, which it cannot do while a cell runs.
+        Like the other ``add_mesh_from_*`` methods, it replaces the meshes
+        shown.
+
+        Parameters
+        ----------
+        vertices : array_like of shape (n, 3)
+            Positions in mm.
+        faces : array_like of shape (m, 3)
+            Vertex indices of each triangle.
+        layers : iterable of dict, optional
+            Maps to draw on the mesh. Each has ``values``, of shape ``(n,)``
+            or ``(n, frames)``, and NiiVue ``MeshLayerFromUrlOptions`` in
+            snake_case.
+        name : str, optional
+            Name of the mesh.
+        **opts
+            NiiVue ``LoadFromUrlParams`` overrides in snake_case.
+
+        Examples
+        --------
+        >>> nv.add_mesh_from_arrays(vertices, faces, layers=[
+        ...     {"values": sulc, "colormap": "gray", "opacity": 0.7},
+        ...     {"values": stat, "colormap": "warm", "cal_min": 2.3},
+        ... ])
         """
-        if self._free_slots:
-            slot = self._free_slots.pop()
-        else:
-            self._slot_count += 1
-            slot = f"_slot_{self._slot_count}"
-            # Created empty: a trait keeps its default for good.
-            self.add_traits(**{slot: traitlets.Bytes().tag(sync=True)})
-        # bytes() snapshots a mutable buffer; it does not copy `bytes`.
-        setattr(self, slot, bytes(buffer))
-        self.send({"cmd": cmd, "args": args, "_slot": slot})
+        import numpy as np
+
+        xyz = np.asarray(vertices, dtype="<f4")
+        tri = np.asarray(faces)
+        if xyz.ndim != 2 or xyz.shape[1] != 3 or tri.ndim != 2 or tri.shape[1] != 3:
+            raise ValueError("vertices and faces must have shape (n, 3)")
+        if tri.size and (tri.min() < 0 or tri.max() >= len(xyz)):
+            raise ValueError("faces name a vertex that does not exist")
+        mesh_layers = []
+        for i, layer in enumerate(layers):
+            values, _ = _layer_values(layer["values"])
+            if len(layer["values"]) != len(xyz):
+                raise ValueError(f"layer {i} needs one value per vertex ({len(xyz)})")
+            layer_opts = _camel_opts({k: v for k, v in layer.items() if k != "values"})
+            layer_name = layer_opts.get("name", f"layer {i + 1}")
+            data = _mz3(8, 0, len(xyz)) + values
+            mesh_layers.append({**layer_opts, "name": f"{layer_name}.mz3", "url": data})
+        data = _mz3(3, len(tri), len(xyz)) + tri.astype("<u4").tobytes() + xyz.tobytes()
+        mesh = {**_camel_opts(opts), "url": data, "name": name}
+        self.load_meshes([{**mesh, "layers": mesh_layers} if mesh_layers else mesh])
+
+    def set_mesh_layer_values(self, mesh_index: int, layer_index: int, values: Any) -> None:
+        """Replace the values of one mesh layer. Requires :mod:`numpy`.
+
+        The mesh, the layer's colormap and its range stay as they are.
+
+        Parameters
+        ----------
+        mesh_index, layer_index : int
+            Which layer.
+        values : array_like of shape (n,) or (n, frames)
+            One value per vertex.
+        """
+        data, frames = _layer_values(values)
+        self.set_mesh_layer_property(
+            mesh_index, layer_index, {"values": data, "nFrame4D": frames, "frame4D": 0}
+        )
+
+    def to_html(self, path: str | pathlib.Path | None = None) -> str:
+        """Write the viewer to one HTML page that needs no kernel.
+
+        The page holds NiiVue, the settings and the files that Python loaded;
+        it fetches what was loaded by URL when opened. It works before the
+        viewer was ever displayed. Drawings and
+        slide planes are not included.
+
+        Parameters
+        ----------
+        path : str or pathlib.Path, optional
+            File to write.
+
+        Returns
+        -------
+        str
+            The page.
+
+        Examples
+        --------
+        >>> nv = NiiVue()
+        >>> nv.add_volume_from_path("mni152.nii.gz")
+        >>> page = nv.to_html("viewer.html")
+        """
+        if not self.keep_scene:
+            raise ValueError("to_html() needs keep_scene=True")
+        files: dict[str, bytes] = {}
+        args = _pack(
+            self._scene.commands(assume_loaded=True), files, lambda: f"_slot_{len(files) + 1}"
+        )
+        own = set(self.trait_names(sync=True)) - set(anywidget.AnyWidget.class_trait_names())
+        private = {"_msg_inbox", "_msg_inbox_ack", "_msg_outbox", "_msg_outbox_ack"}
+        private |= {"_subscribed_events", "key_events", "_esm", "_css"}
+        names = (n for n in own if n not in private and not n.startswith("_slot_"))
+        state = {n: getattr(self, n) for n in names}
+        body = {"cmd": "__replay__", "args": args, "_slots": list(files)}
+        state["_msg_inbox"] = [{"seq": 1, "body": body}]
+        html = _export.page(_STATIC / "widget.js", state, files)
+        if path is not None:
+            pathlib.Path(path).write_text(html, encoding="utf-8")
+        return html
 
     def download_bitmap(
         self,
@@ -760,16 +928,7 @@ class NiiVue(_GeneratedNiiVue):
             name = content.get("name")
             if not isinstance(name, str):
                 return
-            for cb in list(self._event_callbacks.get(name, [])):
-                try:
-                    cb(content.get("detail"))
-                except Exception:
-                    # Swallow callback errors so one bad callback doesn't
-                    # break the widget. Users can wrap their own try/except
-                    # if they want richer handling.
-                    import traceback
-
-                    traceback.print_exc()
+            self._call_back(name, content.get("detail"))
         elif kind == "response":
             req_id = content.get("req_id")
             future = self._pending.get(req_id) if req_id is not None else None
@@ -781,15 +940,30 @@ class NiiVue(_GeneratedNiiVue):
                 err = content.get("error", "unknown error from JS side")
                 future.set_exception(RuntimeError(str(err)))
         elif kind == "error":
-            # Fire-and-forget commands (add_volume_from_path, etc.) have no
-            # request/response correlation, so JS-side failures used to be
-            # silent — the user got a blank canvas with no signal. Surface
-            # them on stderr so the kernel log carries the diagnosis.
-            import sys
+            detail = {k: content.get(k) for k in ("source", "name", "message")}
+            # A caller awaiting the command gets the error itself.
+            if not self._event_callbacks.get("loadError") and not content.get("awaited"):
+                print("[ipyniivue] {source}: {name}: {message}".format(**detail), file=sys.stderr)
+            self._call_back("loadError", detail)
+        elif kind == "replay":
+            if not self.keep_scene:
+                self._colormaps.clear()
+            slots: dict[str, bytes] = {}
+            args = _pack(self._scene.commands(), slots, self._take_slot)
+            body = {"cmd": "__replay__", "args": args, "_page": content.get("page")}
+            self._post(next(self._inbox_counter), body, slots)
+        elif kind == "sync" and "id" in content:
+            self._scene.settle(
+                content["id"], content["ok"], content.get("skipped", False), content.get("kept")
+            )
 
-            source = content.get("source") or "ipyniivue"
-            message = content.get("message", "<unknown>")
-            print(f"[ipyniivue] {source}: {message}", file=sys.stderr)
+    def _call_back(self, event: str, detail: Any) -> None:
+        for cb in list(self._event_callbacks.get(event, [])):
+            try:
+                cb(detail)
+            except Exception:
+                # One bad callback must not break the widget.
+                traceback.print_exc()
 
 
 def _snake_to_camel(name: str) -> str:
@@ -814,6 +988,53 @@ def _snake_to_camel(name: str) -> str:
 
 def _camel_opts(opts: dict[str, Any]) -> dict[str, Any]:
     return {_snake_to_camel(k): v for k, v in opts.items()}
+
+
+def _bytes_opts(opts: dict[str, Any]) -> dict[str, Any]:
+    if "url" in opts:
+        raise TypeError("'url' is reserved; the bytes are the source")
+    return _camel_opts(opts)
+
+
+def _pack(value: Any, slots: dict[str, bytes], take_slot: Callable[[], str]) -> Any:
+    """Copy arguments, with bytes moved to ``slots`` and named where they were.
+
+    Bytes become a file in the browser if they are the ``url`` of something
+    with a ``name``, and float32 values if they are its ``values``.
+    """
+    if isinstance(value, list):
+        return [_pack(v, slots, take_slot) for v in value]
+    if isinstance(value, bytes):
+        raise TypeError('pass bytes as {"url": data, "name": "file.nii.gz"}')
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, v in value.items():
+        if key not in ("url", "values") or not isinstance(v, bytes):
+            out[key] = _pack(v, slots, take_slot)
+            continue
+        if key == "url" and not value.get("name"):
+            raise ValueError("bytes need a name, such as 'map.nii.gz', that gives their format")
+        slot = take_slot()
+        slots[slot] = v
+        out[key] = {"__ipyniivue_slot__": slot}
+        if key == "url":
+            out[key]["name"] = value["name"]
+    return out
+
+
+def _mz3(attributes: int, n_faces: int, n_vertices: int) -> bytes:
+    return struct.pack("<HHIII", 23117, attributes, n_faces, n_vertices, 0)
+
+
+def _layer_values(values: Any) -> tuple[bytes, int]:
+    """Values per vertex as float32 bytes, one frame after another."""
+    import numpy as np
+
+    arr = np.asarray(values, dtype="<f4")
+    if arr.ndim not in (1, 2):
+        raise ValueError("values must have shape (n,) or (n, frames)")
+    return arr.T.tobytes(), 1 if arr.ndim == 1 else arr.shape[1]
 
 
 def _decode_js_value(value: Any) -> Any:

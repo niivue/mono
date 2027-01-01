@@ -9,6 +9,7 @@ import type {
   NVImage,
   NVMesh,
   NVSignal,
+  ViewHitTest,
   VolumeUpdate,
 } from '@/NVTypes'
 import type { FrameReport } from '@/view/NVPerfMarks'
@@ -106,7 +107,14 @@ export type ClickToSegmentDetail = {
   is2D: boolean
 }
 export type PropertyChangeDetail = { property: string; value: unknown }
-export type PointerUpDetail = { x: number; y: number; button: number }
+export type PointerUpDetail = {
+  /** CSS pixels from the canvas's top left (`offsetX`, `offsetY`). */
+  x: number
+  y: number
+  button: number
+  /** The tile under the pointer, as `hitTest` gives it; null when there is none. */
+  hit: ViewHitTest | null
+}
 export type VolumeUpdatedChanges = VolumeUpdate & {
   affine?: AffineMatrix
 }
@@ -228,6 +236,8 @@ export interface NVEventMap {
   frameChange: FrameChangeDetail
   dragRelease: DragReleaseInfo
   pointerUp: PointerUpDetail
+  /** After the second pointerUp of a double-click. */
+  doubleClick: PointerUpDetail
   /** Pointer over a 2D slice voxel (move, or release). */
   slicePointerMove: SlicePointerEvent
   slicePointerUp: SlicePointerEvent

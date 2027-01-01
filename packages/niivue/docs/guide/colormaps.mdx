@@ -75,6 +75,10 @@ volume can opt out with its own `isColorbarVisible: false`, which is the
 usual setting for an anatomical background. A hidden volume, or one at opacity 0,
 shows no colorbar.
 
+A map with a `colormapNegative` gets two bars, positive first. Set
+`nv.isColorbarDiverging` to draw one bar from negative to positive instead, with
+the values that the threshold hides in gray.
+
 ## Custom colormaps
 
 Register your own with `addColormap`. Give it red, green and blue stops

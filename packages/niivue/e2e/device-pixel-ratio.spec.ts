@@ -125,12 +125,39 @@ test.describe('on a 2x screen', () => {
       nv.devicePixelRatio = 3
       const forced = read()
       nv.devicePixelRatio = -1
-      return { window: window.devicePixelRatio, auto, forced, back: read() }
+      const back = read()
+
+      // A click reports what it hit, whatever the ratio: here the last of the
+      // tiles in a row, which its CSS position taken as canvas pixels misses.
+      const { createNiftiArray } = await import('/src/volume/utils.ts')
+      const img = new Uint8Array(8 ** 3).fill(100)
+      const affine = [1, 0, 0, -4, 0, 1, 0, -4, 0, 0, 1, -4, 0, 0, 0, 1]
+      const nii = createNiftiArray([8, 8, 8], [1, 1, 1], affine, 2, img)
+      await nv.loadVolumes([{ url: new File([nii], 'v.nii') }])
+      nv.sliceType = 3
+      nv.multiplanarType = 3
+      nv.drawScene()
+      const [x, y, w, h] = nv.getScreenTiles().at(-1)?.leftTopWidthHeight ?? []
+      const box = canvas.getBoundingClientRect()
+      const clientX = box.left + (x + w / 2) / 2
+      const clientY = box.top + (y + h / 2) / 2
+      const hits: (number | undefined)[] = []
+      for (const name of ['pointerUp', 'doubleClick'] as const)
+        nv.addEventListener(name, (e) => hits.push(e.detail.hit?.tileIndex))
+      canvas.setPointerCapture = () => {}
+      canvas.releasePointerCapture = () => {}
+      const at = { clientX, clientY, bubbles: true, pointerId: 1 }
+      canvas.dispatchEvent(new PointerEvent('pointerdown', at))
+      canvas.dispatchEvent(new PointerEvent('pointerup', at))
+      canvas.dispatchEvent(new MouseEvent('dblclick', at))
+      const ratio = { window: window.devicePixelRatio, auto, forced, back }
+      return { ...ratio, hits }
     })
     await page.close()
     expect(r.window).toBe(2)
     expect(r.auto).toEqual([2, 2])
     expect(r.forced).toEqual([3, 3])
     expect(r.back).toEqual([2, 2])
+    expect(r.hits).toEqual([3, 3])
   })
 })

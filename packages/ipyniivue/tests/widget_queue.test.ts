@@ -57,6 +57,14 @@ class FakeNiiVue {
       }
     })
   }
+  meshes: object[] = []
+  // The first mesh is too large for the GPU, as in NiiVue's _replaceMeshes.
+  async loadMeshes(items: object[]) {
+    this.meshes = items.map(() => ({}))
+    for (const mesh of this.meshes) listeners.meshLoaded({ detail: { mesh } })
+    this.meshes.shift()
+    throw new Error('too large')
+  }
   broadcastTo(targets: unknown[]) {
     this.linkedTo = targets
   }
@@ -99,6 +107,8 @@ g.document = {
     appendChild(child: unknown) {
       Object.assign(this, { firstChild: child })
     },
+    setAttribute() {},
+    removeAttribute() {},
     getContext: () => ({ getExtension: () => ({ loseContext() {} }) }),
   }),
 }
@@ -147,11 +157,12 @@ function fakeModel() {
       handlers[evt].push(h)
     },
     off() {},
-    send: (cmd: string, args: unknown[] = [], awaited = true) => {
-      seq++
-      const body = awaited ? { cmd, args, req_id: seq } : { cmd, args }
-      values._msg_inbox = [{ seq, body }]
+    push: (...bodies: object[]) => {
+      values._msg_inbox = bodies.map((body) => ({ seq: ++seq, body }))
       for (const h of handlers['change:_msg_inbox'] ?? []) h()
+    },
+    send: (cmd: string, args: unknown[] = [], awaited = true) => {
+      model.push(awaited ? { cmd, args, req_id: seq + 1 } : { cmd, args })
       return seq
     },
   }
@@ -411,4 +422,79 @@ test('a closed viewer answers awaited calls, keeps the rest, and retries a faile
     g.setTimeout = realSetTimeout
     rebuildFails = false
   }
+})
+
+const volumes = (i: number, extra = {}) => ({
+  cmd: 'loadVolumes',
+  args: [[{ url: `${i}.nii` }]],
+  _role: 'load',
+  _part: 'volumes',
+  ...extra,
+})
+const opacity = {
+  cmd: 'setOpacity',
+  args: [0, 0.5],
+  _role: 'display',
+  _part: 'volumes',
+}
+
+// Idea 11: stepping quickly through maps downloaded and drew every one.
+test('a load still waiting is dropped for a newer one, unless order matters', async () => {
+  const { model } = await mounted()
+  const run = async (bodies: object[]) => {
+    log.length = 0
+    model.push(bodies[0])
+    await tick()
+    model.push(...bodies.slice(1))
+    for (let i = 0; i < bodies.length; i++) {
+      await tick()
+      endLoad()
+    }
+    await tick()
+    return log.filter((l) => l !== 'load:end').join(' ')
+  }
+  const steps = Array.from({ length: 9 }, (_, i) => [volumes(i), opacity])
+  expect(await run(steps.flat())).toBe(
+    'load:start setOpacity load:start setOpacity',
+  )
+  // An awaited command, or one that adds to the scene, needs the load before it.
+  for (const between of [
+    { cmd: 'stopAnimation', args: [] },
+    { ...opacity, req_id: 1 },
+  ])
+    expect(
+      (await run([volumes(0), volumes(1), between, volumes(2)])).match(/load/g),
+    ).toHaveLength(3)
+})
+
+// Idea 0: a reloaded page found the commands already taken.
+test('a failed mesh load names the meshes that stayed', async () => {
+  const { model } = await mounted()
+  model.push({ cmd: 'loadMeshes', args: [[{}, {}, {}]], _id: 7 })
+  await tick()
+  const sent = model.get('_msg_outbox') as { body: object }[]
+  expect(sent.map((m) => m.body)).toContainEqual({
+    kind: 'sync',
+    id: 7,
+    ok: false,
+    kept: [1, 2],
+  })
+})
+
+test('a new page waits for the scene and runs each command once', async () => {
+  const fake = fakeModel()
+  fake.model.set('_msg_inbox_ack', 5)
+  await widget.initialize({ model: fake.model })
+  await widget.render({ model: fake.model, el: { appendChild() {} } })
+  const asked = fake.model.get('_msg_outbox') as { body: { page: string } }[]
+  const { page } = asked[0].body
+  log.length = 0
+  const scene = { cmd: '__replay__', args: [opacity] }
+  fake.model.push({ ...opacity, _kept: true }, { cmd: 'stopAnimation' })
+  await tick()
+  expect(log).toEqual([])
+  fake.model.push({ ...scene, _page: 'another' })
+  fake.model.push({ ...scene, _page: page })
+  await tick()
+  expect(log).toEqual(['setOpacity', 'stop'])
 })

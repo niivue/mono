@@ -39,6 +39,8 @@ scripts/codegen.ts           # AST walker + bundler. Produces all generated file
 api.generated.json           # Structured descriptor of the niivue API surface (committed)
 src/ipyniivue/__init__.py    # Re-exports NiiVue, NIIVUE_EVENT_NAMES and the enums; `__version__`
 src/ipyniivue/widget.py      # Hand-written subclass with on/off, helpers, dispatch
+src/ipyniivue/_scene.py      # Which commands a new page needs (see "Scene replay")
+src/ipyniivue/_export.py     # `to_html()` page
 src/ipyniivue/_generated.py  # Auto-generated traitlets + command methods + event names + enums
 src/ipyniivue/static/
   _widget.template.js        # Auto-generated reviewable JS (PROPS_*, EVENTS, lifecycle)
@@ -133,12 +135,11 @@ view registers its handler. Demos call methods immediately after
 `display(nv)`, so this race is the default. JS drains unseen
 sequence numbers after `initialize`.
 
-Ordinary commands ship as plain JSON bodies. Buffer-carrying commands
-(`add_volume_from_path`, `add_volume_from_bytes`,
-`add_volume_from_array`, `add_mesh_from_path`, `add_mesh_from_bytes`)
-put their payload in a synced `Bytes` trait of its own (`_slot_1`, ...)
-and name it in the body's `_slot`. ipywidgets sends it as a binary
-buffer, so JS reads a `DataView`: cold-start safe, with no base64 and no
+Commands ship as plain JSON bodies. `bytes` in the arguments (a `url` with
+a `name`, or a layer's `values`) move to synced `Bytes` traits of their own
+(`_slot_1`, ...), listed in the body's `_slots`; a `__ipyniivue_slot__` marker
+takes their place. ipywidgets sends a slot as a binary
+buffer, which JS turns into a `File` or `Float32Array`: cold-start safe, with no base64 and no
 `wait_ready` ping-pong. Keep payloads out of `_msg_inbox`: every command
 resends the whole unacknowledged inbox, and no ack arrives while a cell
 runs.
@@ -146,13 +147,37 @@ runs.
 The browser keeps a per-widget command queue. Each command awaits
 the canvas mount promise before touching NiiVue, and async NiiVue
 methods (e.g. `loadVolumes`) are awaited inside the queue so a
-later `saveBitmap` runs only after the load completes.
+later `saveBitmap` runs only after the load completes. `_scene.py` tags
+display commands and replacing loads with a `_role` and `_part`, so that a
+newer `loadVolumes` or `loadMeshes` drops one still waiting. An untagged or
+awaited command in between keeps both.
 
 A synced `_msg_inbox_ack` Int trait pairs with `_msg_inbox`: JS
 bumps it to the highest seq it has drained, and Python observes it
 to prune `_msg_inbox` items with `seq <= ack` and to empty their slots
 for reuse. Without this trim, payloads would stay in trait state until
 the kernel restarts.
+
+#### Scene replay
+
+A reloaded page or second tab starts with a raised `_msg_inbox_ack` and
+without the commands behind it. It sends `kind: "replay"` with a page id, and
+Python answers with one `__replay__` command holding `_scene.py`'s log, which
+other pages ignore (`_page`). Until then the page holds back what it finds in
+the inbox; commands marked `_kept` are in the log and run only from there.
+`to_html()` puts the same command in the inbox of a stand-in model.
+
+The log drops what later commands undo. It must replay to the same scene, so
+commands that depend on earlier ones (`_STEPS`, `_FRAME`, `_SIDE_EFFECTS`) are
+not merged, and a removed item is deleted as if never loaded. Nothing is
+dropped for a load until the browser reports that it worked (`kind: "sync"`
+with the command's `_id`), as NiiVue keeps the old volumes when a load
+fails; a failed `loadMeshes` reports the new meshes it `kept`.
+The crosshair is replayed as the `crosshair_pos` fraction, which the shim
+updates after each command; a command in mm stays only until then.
+
+When NiiVue gains a command that changes the scene, add it to `_scene.py`, or
+it is lost on reload.
 
 #### Optional arguments: omitted vs explicit `None`
 
@@ -183,23 +208,22 @@ the trait channel is reliably delivered.
 
 Python's [widget.py](src/ipyniivue/widget.py) observes
 `_msg_outbox` and routes the body into `_dispatch_message`, which
-handles four kinds:
+handles five kinds:
 
 - `kind: "response"` — resolves a `Future` parked in `_pending` by
   `_request(...)`. Used by codegen-emitted async methods and
   `wait_ready`.
 - `kind: "event"` — fans out to callbacks registered via `nv.on(...)`.
-  Validated against `NIIVUE_EVENT_NAMES`, which lists only the
-  forwarded NiiVue events — codegen excludes the names in
+  Validated against `NIIVUE_EVENT_NAMES`, which lists the widget's own
+  events (`WIDGET_EVENTS`) and the forwarded NiiVue events — codegen excludes the names in
   `SKIP_EVENT_FORWARDING` so subscribing to a silenced event raises
   `ValueError` rather than silently never firing.
-- `kind: "error"` — surfaces JS-side failures from fire-and-forget
-  buffer commands (e.g. an `add_volume_from_bytes` that NiiVue
-  rejects). Python prints `[ipyniivue] <source>: <message>` to
-  stderr so the failure reason shows up in the kernel log instead
-  of vanishing behind a blank canvas.
+- `kind: "error"` — a failed load command (`LOAD_COMMANDS` in codegen).
+  Python raises the `loadError` event, or without a callback prints
+  `[ipyniivue] <source>: <name>: <message>` to stderr.
+- `kind: "replay"` — see "Scene replay".
 - `kind: "sync"` — ignored; its `seq` lets Python acknowledge a mirrored
-  property sent without an event.
+  property sent without an event, and an `id` says how a command went.
 
 `SKIP_EVENT_FORWARDING` in the JS template silences high-frequency
 internal events (`canvasResize`, `slicePointerMove`, `viewAttached`,
@@ -270,6 +294,9 @@ only reflecting the initial render seed.
   DOM work (canvas, `nv.attachToCanvas`). When the last view closes, its
   cleanup gives up the WebGL context after 1 s; showing the widget again
   rebuilds the view.
+- `key_events` makes the viewer's box focusable and sets
+  `data-lm-suppress-shortcuts` on it: JupyterLab handles keys in the capture
+  phase, before the box's own listener can stop them.
 - The `model` proxy passed to `initialize` and `render` is **not**
   guaranteed to be object-identity equal. Per-widget runtime state
   is keyed by `_viewer_id` in a page-wide `Map`
@@ -308,10 +335,8 @@ flags, a hardware adapter, or platform-specific configuration.
   same synced `_msg_inbox` queue as URL loads and do not need a
   `wait_ready` round-trip. `wait_ready` is fine as a mount
   confirmation for code that genuinely needs it. When a
-  fire-and-forget buffer load fails (bad bytes, unsupported format,
-  NiiVue parse error), the canvas stays blank but Python prints
-  `[ipyniivue] <source>: <message>` to stderr — check the kernel
-  log when a load looks silently dropped.
+  load fails, the canvas stays blank but Python prints the reason to
+  stderr — check the kernel log when a load looks silently dropped.
 - Don't lean on `nv.on(...)` as a control path. Event delivery works
   but is bandwidth-limited; high-frequency events or large payloads
   will make the comm unreliable. Use Python `ipywidgets` controls
@@ -339,8 +364,8 @@ auto-generated command methods or hand-written helpers in
 
 | Property | Use these methods |
 | --- | --- |
-| `volumes` | `add_volume_from_url`, `add_volume_from_path`, `add_volume_from_bytes`, `add_volume_from_array`, `load_volumes`, `remove_volume`, `remove_all_volumes`, `set_volume` |
-| `meshes` | `add_mesh_from_url`, `add_mesh_from_path`, `add_mesh_from_bytes`, `load_meshes`, `remove_mesh`, `remove_all_meshes`, `set_mesh` |
+| `volumes` | `add_volume_from_url`, `add_volume_from_path`, `add_volume_from_bytes`, `add_volume_from_array`, `load_volumes`, `add_volume`, `remove_volume`, `remove_all_volumes`, `set_volume` |
+| `meshes` | `add_mesh_from_url`, `add_mesh_from_path`, `add_mesh_from_bytes`, `add_mesh_from_arrays`, `set_mesh_layer_values`, `load_meshes`, `add_mesh`, `remove_mesh`, `remove_all_meshes`, `set_mesh` |
 | `drawingVolume` | `load_drawing`, `create_empty_drawing`, `close_drawing`, `draw_undo`, `draw_redo` |
 | `annotations` | `add_annotation`, `remove_annotation`, `clear_annotations`, `get_annotations_json` |
 | `annotationStyle` | individual `annotation_*` reactive props |

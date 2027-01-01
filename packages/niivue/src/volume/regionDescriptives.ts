@@ -1,9 +1,11 @@
 import { mat4 } from 'gl-matrix'
 import { log } from '@/logger'
+import { vox2mm } from '@/math/NVTransforms'
 import type { NVImage } from '@/NVTypes'
 import {
   computeDescriptiveStats,
   type DescriptiveStats,
+  type VoxelStats,
 } from '@/volume/descriptives'
 import { getImageDataRAS, voxelSizeMM } from '@/volume/utils'
 
@@ -209,7 +211,7 @@ function computeStatsFromSource(
   inter: number,
   voxelVolumeMM3: number,
   mask: Uint32Array | null,
-): DescriptiveStats {
+): { stats: VoxelStats; minI: number; maxI: number } {
   const tx = dimsRAS[1]
   const ty = dimsRAS[2]
   const tz = dimsRAS[3]
@@ -220,6 +222,8 @@ function computeStatsFromSource(
   let allSum = 0
   let allMin = Number.POSITIVE_INFINITY
   let allMax = Number.NEGATIVE_INFINITY
+  let minI = -1
+  let maxI = -1
   let not0N = 0
   let not0Sum = 0
   let not0Min = Number.POSITIVE_INFINITY
@@ -236,8 +240,14 @@ function computeStatsFromSource(
       if (!Number.isFinite(v)) continue
       allN++
       allSum += v
-      if (v < allMin) allMin = v
-      if (v > allMax) allMax = v
+      if (v < allMin) {
+        allMin = v
+        minI = i
+      }
+      if (v > allMax) {
+        allMax = v
+        maxI = i
+      }
       if (v !== 0) {
         not0N++
         not0Sum += v
@@ -258,8 +268,14 @@ function computeStatsFromSource(
         if (!Number.isFinite(v)) continue
         allN++
         allSum += v
-        if (v < allMin) allMin = v
-        if (v > allMax) allMax = v
+        if (v < allMin) {
+          allMin = v
+          minI = off + b
+        }
+        if (v > allMax) {
+          allMax = v
+          maxI = off + b
+        }
         if (v !== 0) {
           not0N++
           not0Sum += v
@@ -284,8 +300,14 @@ function computeStatsFromSource(
           if (!Number.isFinite(v)) continue
           allN++
           allSum += v
-          if (v < allMin) allMin = v
-          if (v > allMax) allMax = v
+          if (v < allMin) {
+            allMin = v
+            minI = i
+          }
+          if (v > allMax) {
+            allMax = v
+            maxI = i
+          }
           if (v !== 0) {
             not0N++
             not0Sum += v
@@ -358,7 +380,7 @@ function computeStatsFromSource(
 
   const voxVol = Number.isFinite(voxelVolumeMM3) ? voxelVolumeMM3 : 0
   const volumeMM3 = allN * voxVol
-  return {
+  const stats = {
     nVox: allN,
     mean,
     stdev: allN > 1 ? Math.sqrt(ss / (allN - 1)) : 0,
@@ -372,6 +394,7 @@ function computeStatsFromSource(
     volumeMM3,
     volumeML: volumeMM3 / 1000,
   }
+  return { stats, minI, maxI }
 }
 
 /**
@@ -506,6 +529,13 @@ export function regionDescriptives(
       )
     }
   }
+  const [, nx, ny] = vol.dimsRAS
+  const toMM = (i: number): [number, number, number] | null => {
+    if (i < 0 || !vol.matRAS) return null
+    const vox = [i % nx, Math.floor(i / nx) % ny, Math.floor(i / (nx * ny))]
+    const [x, y, z] = vox2mm(null, vox, vol.matRAS)
+    return [x, y, z]
+  }
   const v = voxelSizeMM(vol) // non-null: pixDimsRAS checked above
   const voxelVolumeMM3 = v ? v[0] * v[1] * v[2] : 0
   // Unmasked unscaled Float32: reuse contiguous computeDescriptiveStats (avoids
@@ -521,9 +551,13 @@ export function regionDescriptives(
         ? vol.img
         : vol.img.subarray(0, nVox)
       : getImageDataRAS(vol)
-    if (ras) return computeDescriptiveStats(ras, voxelVolumeMM3, null)
+    if (ras) {
+      const stats = computeDescriptiveStats(ras, voxelVolumeMM3)
+      const find = (v: number) => toMM(stats.nVox ? ras.indexOf(v) : -1)
+      return { ...stats, minMM: find(stats.min), maxMM: find(stats.max) }
+    }
   }
-  return computeStatsFromSource(
+  const { stats, minI, maxI } = computeStatsFromSource(
     volSrc,
     vol.dimsRAS,
     slope,
@@ -531,4 +565,5 @@ export function regionDescriptives(
     voxelVolumeMM3,
     mask,
   )
+  return { ...stats, minMM: toMM(minI), maxMM: toMM(maxI) }
 }

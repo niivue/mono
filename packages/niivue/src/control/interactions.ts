@@ -48,6 +48,7 @@ import * as NVTransforms from '@/math/NVTransforms'
 import * as NVConstants from '@/NVConstants'
 import { DRAG_MODE, sliceTypeDim } from '@/NVConstants'
 import type NiiVue from '@/NVControl'
+import type { PointerUpDetail } from '@/NVEvents'
 import type NVModel from '@/NVModel'
 import type {
   AnnotationPoint,
@@ -2051,6 +2052,16 @@ function touchDistance(touches: Map<number, [number, number]>): number {
   return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]))
 }
 
+function pointerUpDetail(ctrl: NiiVue, evt: MouseEvent): PointerUpDetail {
+  const px = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
+  return {
+    x: evt.offsetX,
+    y: evt.offsetY,
+    button: evt.button,
+    hit: px && (ctrl.view?.hitTest(px[0], px[1]) ?? null),
+  }
+}
+
 /** Track a touch pointer; true when the event belongs to a pinch. */
 function pinchPointer(
   ctrl: NiiVue,
@@ -3196,11 +3207,7 @@ export function initInteraction(ctrl: NiiVue): void {
       isSlicePointerInside = true
       ctrl.emit('slicePointerUp', sliceEvt)
     } else emitSlicePointerLeave() // a drag released off the slice
-    ctrl.emit('pointerUp', {
-      x: evt.offsetX,
-      y: evt.offsetY,
-      button: evt.button,
-    })
+    ctrl.emit('pointerUp', pointerUpDetail(ctrl, evt))
   }
   // A pointer can be cancelled (touch interrupted, palm rejection, browser
   // gesture) WITHOUT a pointerup. Reset the drag state so an interrupted drag
@@ -3838,6 +3845,7 @@ export function initInteraction(ctrl: NiiVue): void {
     const dblHit = clientToBoundsPixel(ctrl, evt.clientX, evt.clientY)
     if (!dblHit) return // outside this instance's bounds
     setNextActionTag('dblclick')
+    ctrl.emit('doubleClick', pointerUpDetail(ctrl, evt))
     const [px, py] = dblHit
     // Double-clicking a legend colour box solos that label; any legend
     // double-click is consumed so it never depth-picks behind the panel.

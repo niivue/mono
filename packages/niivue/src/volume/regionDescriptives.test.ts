@@ -267,3 +267,31 @@ describe('regionDescriptives masks on another grid (#337)', () => {
     expect(stats?.mean).toBe(10)
   })
 })
+
+// Stored right to left, so the scan index is not the storage index. The Float32,
+// Int16 and masked volumes take the three scan paths.
+test('places the extremes in the world', () => {
+  const affine = [2, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1]
+  const flipped = (img: Float32Array | Int16Array) =>
+    Object.assign(volume([...img]), {
+      img,
+      matRAS: affine,
+      img2RASstart: [3, 0, 0],
+      img2RASstep: [-1, 4, 4],
+    })
+  const stored = [7, 3, 9, 5] // RAS: 5 9 3 7
+  const mask = flipped(new Float32Array([1, 0, 0, 1]))
+  const mm = (
+    volumes: NVImage[],
+    options: DescriptivesOptions = {},
+  ): unknown[] => {
+    const stats = descriptives(volumes, options)
+    return [stats?.min, stats?.minMM, stats?.max, stats?.maxMM]
+  }
+  const all: unknown[] = [3, [14, 20, 30], 9, [12, 20, 30]]
+  expect(mm([flipped(new Float32Array(stored))])).toEqual(all)
+  expect(mm([flipped(new Int16Array(stored))])).toEqual(all)
+  expect(mm([flipped(new Float32Array(stored)), mask], { masks: [1] })).toEqual(
+    [5, [10, 20, 30], 7, [16, 20, 30]],
+  )
+})

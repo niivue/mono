@@ -239,6 +239,15 @@ describe('compositeLayers window', () => {
     ['min to max', { colormapType: 0 }, [-9, -3, -1, 0, 1]],
     ['translucent', { colormapType: 2 }, [-9, -3, -1, 0]],
     ['clamped', { colormapType: 0, isTransparentBelowCalMin: false }, []],
+    [
+      'clamped, no data at 0',
+      {
+        colormapType: 0,
+        isTransparentBelowCalMin: false,
+        isZeroTransparent: true,
+      },
+      [0],
+    ],
     ['above', { isTransparentAboveCalMax: true }, [-9, -3, -1, 0, 1, 9]],
     [
       'above, two colormaps',

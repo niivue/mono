@@ -31,5 +31,6 @@ export function calculateTickSpacing(
 }
 
 export function humanize(x: number): string {
-  return x.toFixed(6).replace(/\.?0*$/, '')
+  // `+ 0` after rounding: a tick summed to just below zero is not "-0"
+  return String(Number(x.toFixed(6)) + 0)
 }

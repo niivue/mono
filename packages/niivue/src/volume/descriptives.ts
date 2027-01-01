@@ -16,6 +16,10 @@ export type DescriptiveStats = {
   stdev: number
   min: number
   max: number
+  /** World position of the first voxel (RAS order) holding `min`; null when none counted. */
+  minMM: [number, number, number] | null
+  /** World position of the first voxel (RAS order) holding `max`; null when none counted. */
+  maxMM: [number, number, number] | null
   /** The same statistics restricted to non-zero voxels. */
   nVoxNot0: number
   meanNot0: number
@@ -27,6 +31,9 @@ export type DescriptiveStats = {
   /** `volumeMM3 / 1000` — the unit clinical reports use. */
   volumeML: number
 }
+
+/** The statistics before their extremes are placed in the world. */
+export type VoxelStats = Omit<DescriptiveStats, 'minMM' | 'maxMM'>
 
 const EMPTY_ACC = (): {
   n: number
@@ -53,7 +60,7 @@ export function computeDescriptiveStats(
   values: ArrayLike<number>,
   voxelVolumeMM3: number,
   mask?: ArrayLike<number> | null,
-): DescriptiveStats {
+): VoxelStats {
   const all = EMPTY_ACC()
   const not0 = EMPTY_ACC()
   const n = mask ? Math.min(values.length, mask.length) : values.length

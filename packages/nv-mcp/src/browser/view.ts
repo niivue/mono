@@ -171,6 +171,7 @@ export interface ShownMeshLayer {
   globalMax?: number
   isColormapInverted?: boolean
   isTransparentBelowCalMin?: boolean
+  isZeroTransparent?: boolean
   isAdditiveBlend?: boolean
   outlineWidth?: number
   frame4D?: number
@@ -250,6 +251,7 @@ export interface MeshLayerToLoad {
   isColormapInverted?: boolean
   colormapType?: number
   isTransparentBelowCalMin?: boolean
+  isZeroTransparent?: boolean
   isAdditiveBlend?: boolean
   outlineWidth?: number
 }
@@ -367,6 +369,8 @@ export interface Descriptives {
   stdev: number
   min: number
   max: number
+  minMM?: Triple | null
+  maxMM?: Triple | null
   nVoxNot0: number
   meanNot0: number
   stdevNot0: number

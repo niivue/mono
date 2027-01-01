@@ -83,7 +83,7 @@ const nv = new NiiVue({
   backend,
   backgroundColor: [0.05, 0.05, 0.06, 1],
   isColorbarVisible: false,
-  is3DCrosshairVisible: false,
+  crosshairWidth: 0,
   // We drive pan and zoom ourselves (see the wheel/pointer handlers), so keep
   // niivue's own drag/zoom behaviour out of the way.
   primaryDragMode: DRAG_MODE.none,

@@ -142,7 +142,8 @@ map.
 |---|---|---|
 | `isColorbarVisible`, `isOrientCubeVisible`, `isOrientationTextVisible` | Prop | Toggles |
 | `orientationTextPosition` | Prop | `'edges'` (default): a letter mid-left and mid-top of each 2D tile; `'corner'`: one combined label (e.g. `RS`) at the tile's top-left corner |
-| `is3DCrosshairVisible`, `isCrossLinesVisible` | Prop | |
+| `isColorbarDiverging` | Prop | One bar, negative to positive, for a map with a negative colormap; hidden values in gray |
+| `is3DCrosshairVisible`, `isCrossLinesVisible` | Prop | `is3DCrosshairVisible` affects render tiles only |
 | `isGraphVisible` (4D), `isRulerVisible`, `isLegendVisible` | Prop | `isRulerVisible` also draws over a `setSlidePlane` render when no 2D tile is shown, and on mosaic render tiles; NVSlide panes take it as a `slideOverlayContent` style option (scale bar from `pixelSpacingMM`) |
 | `rulerUnits` | Prop | `'auto'` (default), `'nm'`, `'um'`, `'mm'`, `'cm'`: the scale bar's unit, volumes and slide panes; no ruler on `global3d` tiles (perspective) |
 | `isMeasureUnitsVisible` | Prop | |
@@ -343,7 +344,7 @@ are exported from the package.
 | `locationChange` | `NiiVueLocation` | Crosshair moved (voxel + mm + intensities; `string` names the unit when not mm, e.g. µm) |
 | `frameChange` | `{volume, frame}` | 4D frame changed |
 | `dragRelease` | `DragReleaseInfo` | End of measurement/pan drag |
-| `pointerUp` | `{x, y, button}` | |
+| `pointerUp` / `doubleClick` | `{x, y, button, hit}` | `hit` is the tile, as `hitTest` |
 | `legendLabelClick` | `{label, labelValue?, centroid?}` | Legend entry clicked, unless the click toggled visibility |
 | `volumeLoaded` / `meshLoaded` | `{volume}` / `{mesh}` | |
 | `volumeRemoved` / `meshRemoved` | `{volume, index}` / `{mesh, index}` | |

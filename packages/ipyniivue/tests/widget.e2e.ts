@@ -204,7 +204,7 @@ try {
   const dir = mkdtempSync(`${tmpdir()}/ipyniivue-`)
   try {
     const python = Bun.spawnSync(
-      ['bun', 'scripts/pixi-or-skip.ts', 'python', 'tests/export_page.py', dir],
+      ['pixi', 'run', '-e', 'dev', 'python', 'tests/export_page.py', dir],
       { cwd: `${import.meta.dir}/..`, stderr: 'inherit' },
     )
     deepStrictEqual(python.exitCode, 0)
@@ -219,6 +219,14 @@ try {
       await check(name, 300, frame.locator('#viewer canvas'))
       await exported.close()
     }
+    await page.goto(`file://${dir}/probe.html`)
+    await page.waitForFunction('window.y')
+    deepStrictEqual(await page.evaluate('window.y'), [
+      -Infinity,
+      Infinity,
+      NaN,
+      '-Infinity',
+    ])
   } finally {
     rmSync(dir, { recursive: true })
   }

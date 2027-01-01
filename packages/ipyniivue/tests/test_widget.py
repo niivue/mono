@@ -25,9 +25,10 @@ def _report_all(nv: NiiVue) -> None:
 
 def _replay(nv: NiiVue) -> list[tuple[str, list]]:
     """What a page opened now would be sent."""
-    nv._dispatch_message({"kind": "replay", "page": "p"})
+    page = f"p{len(nv._msg_inbox)}"
+    nv._dispatch_message({"kind": "replay", "page": page})
     body = nv._msg_inbox[-1]["body"]
-    assert (body["cmd"], body["_page"]) == ("__replay__", "p")
+    assert (body["cmd"], body["_page"]) == ("__replay__", page)
     return [(c["cmd"], c["args"]) for c in body["args"]]
 
 
@@ -354,9 +355,34 @@ def test_a_load_replaces_the_scene_only_once_it_worked() -> None:
     nv.load_meshes([{"url": "too large"}, {"url": "small"}])
     _report(nv, -1, ok=False, kept=[1])
     assert _log(nv)[1:] == [("loadMeshes", [{"url": "small"}])]
-    nv.load_meshes([{"url": "broken"}])
+    nv.load_image("broken.obj")
     _report(nv, -1, ok=False, kept=[])
     assert _log(nv)[1:] == [("loadMeshes", [])]
+
+
+def test_a_new_item_gets_the_look_an_earlier_one_had() -> None:
+    nv = NiiVue()
+    hot = {"colormap": "hot"}
+    nv.load_volumes([{"url": "a"}])
+    nv.add_volume({"url": "typo"})
+    nv.set_volume(1, hot)
+    nv.add_volume({"url": "b"})
+    nv.set_volume(1, hot)
+    _report(nv, 1, ok=False)
+    _report(nv, 3, ok=True)
+    _report(nv, 3, ok=False)  # by another tab
+    assert _log(nv)[-2:] == [("addVolume", {"url": "b"}), ("setVolume", 1, hot)]
+
+
+def test_a_loop_of_updates_keeps_the_last() -> None:
+    nv = NiiVue()
+    for i in range(4):
+        nv.update_volume_data(0, [i, i])
+        nv.recalculate_cal_min_max(0)
+    assert _log(nv) == [("updateVolumeData", 0, [3, 3]), ("recalculateCalMinMax", 0)]
+    for _ in range(2):  # the page asks again while it waits
+        nv._dispatch_message({"kind": "replay", "page": "p"})
+    assert [m["body"]["cmd"] for m in nv._msg_inbox].count("__replay__") == 1
 
 
 def test_a_crosshair_in_mm_keeps_the_image_it_was_set_on() -> None:

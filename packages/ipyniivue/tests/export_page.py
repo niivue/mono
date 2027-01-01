@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from ipyniivue import NiiVue, SliceType
+from ipyniivue import NiiVue, SliceType, _export
 
 out = pathlib.Path(sys.argv[1])
 nv = NiiVue(height=300, backend="webgl2", slice_type=SliceType.RENDER)
@@ -27,3 +27,9 @@ nv.set_mesh_layer_values(0, 0, (vertices[:, 2] > 0).astype(float))
 page = nv.to_html(out / "page.html")
 framed = f'<iframe width="700" height="320" srcdoc="{html.escape(page)}"></iframe>'
 (out / "framed.html").write_text(framed)
+
+# A signal annotation at y = -inf sits at the bottom of the graph, a string nowhere.
+script = out / "probe.js"
+script.write_text("export default { initialize({ model }) { window.y = model.get('y') }, render() {} }")
+state = {"y": [float("-inf"), float("inf"), float("nan"), "-Infinity"]}
+(out / "probe.html").write_text(_export.page(script, state, {}))

@@ -65,6 +65,13 @@ class FakeNiiVue {
     this.meshes.shift()
     throw new Error('too large')
   }
+  async loadImage(name: string) {
+    if (name.endsWith('.obj')) this.meshes = []
+    throw new Error('not found')
+  }
+  addColormap() {
+    return 'Custom'
+  }
   broadcastTo(targets: unknown[]) {
     this.linkedTo = targets
   }
@@ -438,7 +445,7 @@ const opacity = {
   _part: 'volumes',
 }
 
-// Idea 11: stepping quickly through maps downloaded and drew every one.
+// Stepping quickly through maps downloaded and drew every one.
 test('a load still waiting is dropped for a newer one, unless order matters', async () => {
   const { model } = await mounted()
   const run = async (bodies: object[]) => {
@@ -467,20 +474,23 @@ test('a load still waiting is dropped for a newer one, unless order matters', as
     ).toHaveLength(3)
 })
 
-// Idea 0: a reloaded page found the commands already taken.
 test('a failed mesh load names the meshes that stayed', async () => {
   const { model } = await mounted()
   model.push({ cmd: 'loadMeshes', args: [[{}, {}, {}]], _id: 7 })
   await tick()
-  const sent = model.get('_msg_outbox') as { body: object }[]
-  expect(sent.map((m) => m.body)).toContainEqual({
-    kind: 'sync',
-    id: 7,
-    ok: false,
-    kept: [1, 2],
-  })
+  model.push({ cmd: 'loadImage', args: ['a.nii'], _id: 8 })
+  model.push({ cmd: 'loadImage', args: ['a.obj'], _id: 9 })
+  await tick()
+  const sent = model.get('_msg_outbox') as { body: { kind: string } }[]
+  const sync = { kind: 'sync', ok: false }
+  expect(sent.map((m) => m.body).filter((b) => b.kind === 'sync')).toEqual([
+    { ...sync, id: 7, kept: [1, 2] },
+    { ...sync, id: 8, kept: undefined },
+    { ...sync, id: 9, kept: [] },
+  ] as never)
 })
 
+// A reloaded page found the commands already taken.
 test('a new page waits for the scene and runs each command once', async () => {
   const fake = fakeModel()
   fake.model.set('_msg_inbox_ack', 5)
@@ -489,12 +499,28 @@ test('a new page waits for the scene and runs each command once', async () => {
   const asked = fake.model.get('_msg_outbox') as { body: { page: string } }[]
   const { page } = asked[0].body
   log.length = 0
-  const scene = { cmd: '__replay__', args: [opacity] }
-  fake.model.push({ ...opacity, _kept: true }, { cmd: 'stopAnimation' })
+  const addColormap = { cmd: 'addColormap', args: ['custom', {}], _kept: 2 }
+  const broken = { cmd: 'loadImage', args: ['a.nii'], _kept: 3 }
+  const scene = {
+    cmd: '__replay__',
+    args: [{ ...opacity, _kept: 1 }, addColormap, broken],
+  }
+  fake.model.push(
+    { ...opacity, _kept: 1 },
+    { ...addColormap, req_id: 21 },
+    { ...broken, req_id: 22 },
+    { ...opacity, _kept: 4, req_id: 23 }, // no longer in the scene
+    { cmd: 'stopAnimation' },
+  )
   await tick()
   expect(log).toEqual([])
   fake.model.push({ ...scene, _page: 'another' })
   fake.model.push({ ...scene, _page: page })
   await tick()
   expect(log).toEqual(['setOpacity', 'stop'])
+  expect(fake.responses).toMatchObject([
+    { req_id: 21, ok: true, result: 'Custom' },
+    { req_id: 22, ok: false },
+    { req_id: 23, ok: true, result: null },
+  ])
 })

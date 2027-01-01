@@ -533,12 +533,17 @@ async function initialize({ model }) {
     if (msg._unread) return fail(msg._unread)
     // The scene so far, for a page that starts without it.
     if (msg.cmd === "__replay__") {
-      for (const m of msg.args) await execute(m, null)
+      for (const m of msg.args) {
+        // Someone may await it: see receive().
+        const req = state.waiting.find((r) => r.msg?._kept && r.msg._kept === m._kept)
+        if (req) req.msg = null
+        await execute(m, req?.reqId ?? null)
+      }
       if (msg.args.some((m) => m.cmd === "loadDocument" || m.cmd === "resetSettings")) applySettings(state.nv, msg._settings)
       return
     }
     if (msg.cmd === "__ready__") {
-      if (reqId !== null) respond(true, true)
+      if (reqId !== null) respond(true, msg._kept ? null : true)
       return
     }
     // Composite extension command: apply a bundled transform to
@@ -660,6 +665,7 @@ async function initialize({ model }) {
         respond(true, toJsonSafe(result ?? null, undefined, false, true))
       }
     }
+    const oldMesh = msg.cmd === "loadImage" && nv.meshes[0]
     try {
       const args = coerceCommandArgs(msg.args)
       if (msg.cmd === "loadMeshes") {
@@ -676,6 +682,8 @@ async function initialize({ model }) {
       }
       finish(result)
     } catch (err) {
+      // It was a mesh file, so the old meshes went as in loadMeshes.
+      if (oldMesh && !nv.meshes.includes(oldMesh)) newMeshes = []
       fail(err)
     } finally {
       if (newMeshes) nv.removeEventListener("meshLoaded", onMesh)
@@ -748,7 +756,8 @@ async function initialize({ model }) {
     cmdHandler(msg)
     for (const m of held) {
       if (!m._kept) cmdHandler(m)
-      else if (m.req_id) cmdHandler({ cmd: "__ready__", req_id: m.req_id })
+      // The replay answers this, unless a later command undid it.
+      else if (m.req_id) cmdHandler({ cmd: "__ready__", req_id: m.req_id, _kept: m._kept })
     }
   }
   const inboxHandler = () => {

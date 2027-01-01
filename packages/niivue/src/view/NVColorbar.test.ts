@@ -53,6 +53,9 @@ test('aDivergingColorbarGraysTheHiddenValues', () => {
   const [blue, red] = [at(-7.9), at(3.9)]
   expect(blue[2]).toBeGreaterThan(blue[0])
   expect(red[0]).toBeGreaterThan(red[2])
+  layer.isColormapInverted = true
+  const [inverted] = nv.model.collectColorbars()
+  expect(colorbarLut(inverted)).not.toEqual(lut)
 
   const text: string[] = []
   buildColorbarLabels(

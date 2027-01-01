@@ -175,7 +175,7 @@ class NiiVue(_GeneratedNiiVue):
         body = {**content, **queue_role(cmd), "args": _pack(args, slots, self._take_slot)}
         seq = next(self._inbox_counter)
         if self.keep_scene and self._scene.add(cmd, args, seq):
-            body["_kept"] = True
+            body["_kept"] = seq
             if is_reported(cmd):
                 body["_id"] = seq
         self._post(seq, body, slots)
@@ -183,6 +183,7 @@ class NiiVue(_GeneratedNiiVue):
     @traitlets.observe("keep_scene")
     def _forget_scene(self, _change: Any) -> None:
         self._scene = Scene()
+        self._colormaps = set()  # so that the new scene gets them
 
     def _post(self, seq: int, body: dict[str, Any], slots: dict[str, bytes]) -> None:
         if slots:
@@ -946,11 +947,15 @@ class NiiVue(_GeneratedNiiVue):
                 print("[ipyniivue] {source}: {name}: {message}".format(**detail), file=sys.stderr)
             self._call_back("loadError", detail)
         elif kind == "replay":
+            page = content.get("page")
+            # It asks until it has an answer, which may be on its way.
+            if any(item["body"].get("_page") == page for item in self._msg_inbox):
+                return
             if not self.keep_scene:
                 self._colormaps.clear()
             slots: dict[str, bytes] = {}
             args = _pack(self._scene.commands(), slots, self._take_slot)
-            body = {"cmd": "__replay__", "args": args, "_page": content.get("page")}
+            body = {"cmd": "__replay__", "args": args, "_page": page}
             self._post(next(self._inbox_counter), body, slots)
         elif kind == "sync" and "id" in content:
             self._scene.settle(

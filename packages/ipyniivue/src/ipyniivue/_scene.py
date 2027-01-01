@@ -146,7 +146,12 @@ class Scene:
             settled = [{**c, "pending": _is_crosshair(c["cmd"])} for c in commands]
             return [{"cmd": c["cmd"], "args": c["args"]} for c in _compact(settled)]
         return [
-            {"cmd": c["cmd"], "args": c["args"], **({"_id": c["seq"]} if c["pending"] else {})}
+            {
+                "cmd": c["cmd"],
+                "args": c["args"],
+                "_kept": c["seq"],
+                **({"_id": c["seq"]} if c["pending"] else {}),
+            }
             for c in commands
         ]
 
@@ -155,6 +160,8 @@ class Scene:
         if cmd not in _PARTS:
             return False
         new: Command = {"cmd": cmd, "args": args, "seq": seq, "pending": is_reported(cmd)}
+        if cmd == "recalculateCalMinMax":
+            self._forget_update(args)
         # ponytail: a mesh file may bring layers Python cannot count, so replacing
         # a layer by remove_mesh_layer + add_mesh_layer keeps them all.
         # set_mesh_layer_values does not grow.
@@ -167,10 +174,11 @@ class Scene:
     ) -> None:
         """Learn how a command went, or that a newer load made it pointless.
 
-        `kept`: which items of a failed `loadMeshes` replaced the old meshes.
+        `kept`: which items of a failed mesh load replaced the old meshes.
         """
         for i, c in enumerate(self._commands):
-            if c["seq"] != seq:
+            # A second tab also reports; the first one counts.
+            if c["seq"] != seq or not c["pending"]:
                 continue
             rest = self._commands[i + 1 :]
             if skipped:  # with the display commands meant for it
@@ -186,9 +194,22 @@ class Scene:
             settled = [{**c, "pending": False}] if keep else []
             if kept is not None:
                 loaded = c["args"][0] if isinstance(c["args"][0], list) else c["args"][:1]
-                settled = [{**c, "args": [[loaded[n] for n in kept]], "pending": False}]
+                args = [[loaded[n] for n in kept]]
+                settled = [{**c, "cmd": "loadMeshes", "args": args, "pending": False}]
             self._commands = _compact(self._commands[:i] + settled + rest)
             return
+
+    def _forget_update(self, args: list[Any]) -> None:
+        """Keep one pair of a loop that updates voxels, then recalculates the window."""
+        tail = self._commands[-3:]
+        update = "updateVolumeData"
+        if (
+            [c["cmd"] for c in tail] == [update, "recalculateCalMinMax", update]
+            and tail[1]["args"] == args
+            and tail[0]["args"][0] == tail[2]["args"][0] == args[0]
+            and _same_length(tail[0]["args"], tail[2]["args"])
+        ):
+            del self._commands[-3:-1]
 
     def _supersede(self, new: Command) -> bool:
         """Drop what `new` sets again. Returns whether it still does anything."""
@@ -205,7 +226,8 @@ class Scene:
                 return True  # its mm are on the earlier grid
             if _PARTS[c["cmd"]] not in (part, None):
                 return False
-            if c["cmd"] in _SHUFFLES or c["cmd"] in _STEPS or c["cmd"] in _LOADS:
+            # After these, an index may name another item, or its first.
+            if any(c["cmd"] in kind for kind in (_LOADS, _CLEARS, _ADDS, _SHUFFLES, _STEPS)):
                 return True
             return c["cmd"] != cmd and _uses_frame(c) and _uses_frame(new)
 

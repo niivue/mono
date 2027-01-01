@@ -19,7 +19,11 @@ _PAGE = """<!DOCTYPE html>
 const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
 const gunzip = (text) =>
   new Response(new Blob([decode(text)]).stream().pipeThrough(new DecompressionStream("gzip")))
-const values = await gunzip("@STATE@").json()
+const load = async (text) => {
+  const code = new Blob([await gunzip(text).blob()], { type: "text/javascript" })
+  return (await import(URL.createObjectURL(code))).default
+}
+const values = await load("@STATE@")
 const files = @FILES@
 for (const name in files) values[name] = decode(files[name])
 const model = {
@@ -33,8 +37,7 @@ const model = {
   on() {},
   off() {},
 }
-const script = new Blob([await gunzip("@SCRIPT@").blob()], { type: "text/javascript" })
-const { default: widget } = await import(URL.createObjectURL(script))
+const widget = await load("@SCRIPT@")
 await widget.initialize({ model })
 await widget.render({ model, el: document.getElementById("viewer") })
 </script>
@@ -50,8 +53,10 @@ def page(script: pathlib.Path, state: dict[str, Any], files: dict[str, bytes]) -
         return base64.b64encode(gzip.compress(data, mtime=0)).decode("ascii")
 
     encoded = {name: base64.b64encode(data).decode("ascii") for name, data in files.items()}
+    # A script, as Python writes NaN and Infinity, which are not JSON.
+    values = f"export default {json.dumps(state)}"
     return (
-        _PAGE.replace("@STATE@", pack(json.dumps(state).encode()))
+        _PAGE.replace("@STATE@", pack(values.encode()))
         .replace("@SCRIPT@", pack(script.read_bytes()))
         .replace("@FILES@", json.dumps(encoded))
     )

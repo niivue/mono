@@ -1684,12 +1684,17 @@ const LOAD_COMMANDS = new Set(${JSON.stringify(LOAD_COMMANDS)})`,
     if (msg._unread) return fail(msg._unread)
     // The scene so far, for a page that starts without it.
     if (msg.cmd === "__replay__") {
-      for (const m of msg.args) await execute(m, null)
+      for (const m of msg.args) {
+        // Someone may await it: see receive().
+        const req = state.waiting.find((r) => r.msg?._kept && r.msg._kept === m._kept)
+        if (req) req.msg = null
+        await execute(m, req?.reqId ?? null)
+      }
       if (msg.args.some((m) => m.cmd === "loadDocument" || m.cmd === "resetSettings")) applySettings(state.nv, msg._settings)
       return
     }`)
   lines.push('    if (msg.cmd === "__ready__") {')
-  lines.push('      if (reqId !== null) respond(true, true)')
+  lines.push('      if (reqId !== null) respond(true, msg._kept ? null : true)')
   lines.push('      return')
   lines.push('    }')
   lines.push('    // Composite extension command: apply a bundled transform to')
@@ -1780,11 +1785,6 @@ const LOAD_COMMANDS = new Set(${JSON.stringify(LOAD_COMMANDS)})`,
   lines.push('      }')
   lines.push('      return')
   lines.push('    }')
-  // Binary buffer ingress: Python ships raw file bytes (NIfTI, MGZ,
-  // mesh format, etc.) in the inbox body; ipywidgets moves them as a binary
-  // buffer and JS sees a DataView. The JS handler wraps it into a File and
-  // hands it to NiiVue's standard URL/File loader path, which dispatches by
-  // filename extension.
   lines.push(
     '    // Drawing extension: interpolate between drawn slices to fill gaps.',
   )
@@ -1876,6 +1876,7 @@ const LOAD_COMMANDS = new Set(${JSON.stringify(LOAD_COMMANDS)})`,
   )
   lines.push('      }')
   lines.push('    }')
+  lines.push('    const oldMesh = msg.cmd === "loadImage" && nv.meshes[0]')
   lines.push('    try {')
   lines.push('      const args = coerceCommandArgs(msg.args)')
   lines.push(`      if (msg.cmd === "loadMeshes") {
@@ -1892,6 +1893,12 @@ const LOAD_COMMANDS = new Set(${JSON.stringify(LOAD_COMMANDS)})`,
   lines.push('      }')
   lines.push('      finish(result)')
   lines.push('    } catch (err) {')
+  lines.push(
+    '      // It was a mesh file, so the old meshes went as in loadMeshes.',
+  )
+  lines.push(
+    '      if (oldMesh && !nv.meshes.includes(oldMesh)) newMeshes = []',
+  )
   lines.push('      fail(err)')
   lines.push(`    } finally {
       if (newMeshes) nv.removeEventListener("meshLoaded", onMesh)
@@ -1964,7 +1971,8 @@ const LOAD_COMMANDS = new Set(${JSON.stringify(LOAD_COMMANDS)})`,
     cmdHandler(msg)
     for (const m of held) {
       if (!m._kept) cmdHandler(m)
-      else if (m.req_id) cmdHandler({ cmd: "__ready__", req_id: m.req_id })
+      // The replay answers this, unless a later command undid it.
+      else if (m.req_id) cmdHandler({ cmd: "__ready__", req_id: m.req_id, _kept: m._kept })
     }
   }`)
   lines.push('  const inboxHandler = () => {')

@@ -204,6 +204,7 @@ To stay on version 2, install `"ipyniivue<3"`. Version 3 is a new API:
   with its settings and with the images, meshes and changes Python sent.
   Drawings, slide planes, and anything
   loaded or moved with the mouse are gone. Python keeps the files for this;
+  to step through many, use `load_volumes`, as `load_image` keeps them all.
   `NiiVue(keep_scene=False)` saves that memory, and the viewer then comes back
   without images and has no `to_html`.
 - **A cell with `await` never finishes.** The answer it waits for can only

@@ -554,7 +554,7 @@ export default class NVModel {
     ) => {
       const type = src.colormapType ?? defaultType
       const isZeroBased = type !== COLORMAP_TYPE.MIN_TO_MAX
-      const inv = isVolume ? { isInverted: src.isColormapInverted } : {}
+      const isInverted = src.isColormapInverted
       const [negThresh, negMaxColor] = resolveNegativeRange(
         src.calMin,
         src.calMax,
@@ -576,7 +576,7 @@ export default class NVModel {
             hidden: isHidden ? [-negThresh, src.calMin] : [0, 0],
             start: isZeroBased ? [0, 0] : [negThresh, src.calMin],
           },
-          ...inv,
+          isInverted,
         })
         return
       }
@@ -585,7 +585,7 @@ export default class NVModel {
         min: isZeroBased ? 0 : src.calMin,
         max: src.calMax,
         thresholdMin: isZeroBased ? src.calMin : undefined,
-        ...inv,
+        isInverted,
       })
       if (src.colormapNegative) {
         bars.push({
@@ -594,7 +594,7 @@ export default class NVModel {
           max: negMaxColor,
           thresholdMin: isZeroBased ? negThresh : undefined,
           isNegative: true,
-          ...inv,
+          isInverted,
         })
       }
     }

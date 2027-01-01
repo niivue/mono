@@ -164,7 +164,8 @@ A reloaded page or second tab starts with a raised `_msg_inbox_ack` and
 without the commands behind it. It sends `kind: "replay"` with a page id, and
 Python answers with one `__replay__` command holding `_scene.py`'s log, which
 other pages ignore (`_page`). Until then the page holds back what it finds in
-the inbox; commands marked `_kept` are in the log and run only from there.
+the inbox; commands marked `_kept` (their seq) are in the log and run only from there,
+which also answers a caller awaiting one.
 `to_html()` puts the same command in the inbox of a stand-in model.
 
 The log drops what later commands undo. It must replay to the same scene, so
@@ -172,9 +173,14 @@ commands that depend on earlier ones (`_STEPS`, `_FRAME`, `_SIDE_EFFECTS`) are
 not merged, and a removed item is deleted as if never loaded. Nothing is
 dropped for a load until the browser reports that it worked (`kind: "sync"`
 with the command's `_id`), as NiiVue keeps the old volumes when a load
-fails; a failed `loadMeshes` reports the new meshes it `kept`.
+fails; a failed mesh load reports the new meshes it `kept`.
 The crosshair is replayed as the `crosshair_pos` fraction, which the shim
 updates after each command; a command in mm stays only until then.
+
+Known limit: after `load_image`, `load_document` or a reorder, Python cannot
+tell which part a command changed, so it keeps more than the scene needs:
+stepping with `load_image` keeps every image, and `load_volumes` does not.
+To fix it, let the `sync` report name the part that `loadImage` replaced.
 
 When NiiVue gains a command that changes the scene, add it to `_scene.py`, or
 it is lost on reload.

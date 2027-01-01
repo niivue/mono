@@ -435,7 +435,7 @@ async function initialize({ model }) {
   // again. The delay is for a cell that sends a command, then shows it.
   state.failIfClosed = (req) => setTimeout(() => {
     if (!(state.released || state.attachFailed) || !state.awaited.delete(req)) return
-    req.msg = req.buffers = null
+    req.msg = null
     const error = "the viewer is closed or could not start; display it again first"
     sendToPython({ kind: "response", req_id: req.reqId, ok: false, error })
   }, 5000)
@@ -474,13 +474,11 @@ async function initialize({ model }) {
 
   // Command handler: Python-to-JS commands. Awaits mount before
   // touching `state.nv`; `__ready__` is the synthetic command behind
-  // `nv.wait_ready()`. The `buffers` argument carries binary
-  // payloads (raw NIfTI/mesh bytes from add_volume_from_bytes /
-  // add_mesh_from_bytes), supplied by `decodeInboxBuffer` when the
-  // inbox body has a base64 `_b64` field.
+  // `nv.wait_ready()`. `msg._bytes` carries the file bytes of
+  // add_volume_from_bytes / add_mesh_from_bytes.
   const runCommand = async (req) => {
     await state.mountedPromise
-    const { msg, buffers, reqId } = req
+    const { msg, reqId } = req
     // failIfClosed answered it.
     if (reqId !== null && !state.awaited.delete(req)) return
     if (!msg || typeof msg !== "object") return
@@ -565,15 +563,14 @@ async function initialize({ model }) {
       const name = args[0] || bytesLoader[0]
       const options = args[1] || {}
       try {
-        if (!buffers || !buffers[0]) {
+        if (!msg._bytes) {
           const errMsg = "no buffer attached to " + msg.cmd.slice(2)
           console.error("[ipyniivue]", errMsg)
           sendToPython({ kind: "error", source: msg.cmd, message: errMsg })
           if (reqId !== null) respond(false, errMsg)
           return
         }
-        // buffers[0] is a Uint8Array from decodeInboxBuffer; File copies only the view.
-        const file = new File([buffers[0]], name)
+        const file = new File([msg._bytes], name)
         await state.nv[bytesLoader[1]]([Object.assign({}, options, { url: file, name: name })])
         if (reqId !== null) respond(true, null)
       } catch (err) {
@@ -662,8 +659,8 @@ async function initialize({ model }) {
       fail(err)
     }
   }
-  const cmdHandler = (msg, buffers) => {
-    const req = { msg, buffers, reqId: msg?.req_id ?? null }
+  const cmdHandler = (msg) => {
+    const req = { msg, reqId: msg?.req_id ?? null }
     if (req.reqId !== null) {
       state.awaited.add(req)
       if (state.released || state.attachFailed) state.failIfClosed(req)
@@ -674,29 +671,6 @@ async function initialize({ model }) {
         console.error('ipyniivue: command queue error:', err)
       })
   }
-  // Decode an inline base64 buffer attached to a command body.
-  // Buffer-carrying commands (add_volume_from_bytes, etc.) inline
-  // their payload as `_b64` so they can ride the synced _msg_inbox
-  // channel like every other command, instead of raw model.send
-  // with the buffers= argument. Raw send is unreliable in our
-  // anywidget setup and required a wait_ready() ping-pong that
-  // could time out before the response made it back to Python.
-  const decodeInboxBuffer = (body) => {
-    if (!body || typeof body._b64 !== "string") return undefined
-    try {
-      const bin = atob(body._b64)
-      const out = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-      return [out]
-    } catch (err) {
-      // Malformed base64 must not abandon the rest of the inbox batch.
-      // Surface to Python and let the downstream handler see no buffer.
-      const msg = "malformed _b64 buffer: " + String(err)
-      console.error("ipyniivue:", msg)
-      sendToPython({ kind: "error", source: body && body.cmd, message: msg })
-      return undefined
-    }
-  }
   const inboxHandler = () => {
     const inbox = model.get("_msg_inbox")
     if (!Array.isArray(inbox)) return
@@ -705,10 +679,10 @@ async function initialize({ model }) {
       const seq = item && typeof item.seq === "number" ? item.seq : null
       if (seq === null || seq <= state.lastInboxSeq) continue
       state.lastInboxSeq = seq
-      cmdHandler(item.body, decodeInboxBuffer(item.body))
+      cmdHandler(item.body)
       if (seq > highest) highest = seq
     }
-    // Ack drained items so Python can prune base64 payloads from
+    // Ack drained items so Python can prune binary payloads from
     // _msg_inbox state. The ack reflects items received and queued
     // for execution, not necessarily completed; that is fine because
     // the inbox is only there to bridge the cold-start race.

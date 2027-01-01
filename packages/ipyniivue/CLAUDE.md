@@ -136,12 +136,10 @@ sequence numbers after `initialize`.
 Ordinary commands ship as plain JSON bodies. Buffer-carrying commands
 (`add_volume_from_path`, `add_volume_from_bytes`,
 `add_volume_from_array`, `add_mesh_from_path`, `add_mesh_from_bytes`)
-inline their payload as a base64 `_b64` field on the same body. The
-JS-side inbox handler decodes `_b64` to a `Uint8Array` and passes it
-as `buffers[0]` to the existing `__add_volume_from_bytes` /
-`__add_mesh_from_bytes` handlers. Cost is the ~33% base64 size
-overhead; benefit is one cold-start-safe channel for everything,
-with no `wait_ready` ping-pong.
+put their payload in a `_bytes` field on the same body. ipywidgets moves
+`bytes` nested in a synced trait as a binary buffer, so JS reads a
+`DataView` there: one cold-start-safe channel for everything, with no
+base64 and no `wait_ready` ping-pong.
 
 The browser keeps a per-widget command queue. Each command awaits
 the canvas mount promise before touching NiiVue, and async NiiVue
@@ -151,8 +149,8 @@ later `saveBitmap` runs only after the load completes.
 A synced `_msg_inbox_ack` Int trait pairs with `_msg_inbox`: JS
 bumps it to the highest seq it has drained, and Python observes it
 to prune `_msg_inbox` items with `seq <= ack`. Without this trim,
-base64 buffer payloads stayed pinned in trait state until kernel
-restart (a session of five 50 MB loads accumulated ~670 MB).
+buffer payloads stayed pinned in trait state until kernel
+restart (as base64, five 50 MB loads accumulated ~670 MB).
 
 #### Optional arguments: omitted vs explicit `None`
 

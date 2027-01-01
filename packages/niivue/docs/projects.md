@@ -40,7 +40,7 @@ viewers inside large analysis suites and data platforms.
 - [EmodaHealth](https://www.emodayazilim.com/en/our-projects/emodahealth) free health information hub from Emoda Software with 3D anatomy atlases and a browser-based CT/MR viewer
 - [faraday](https://thegreataxios.github.io/faraday/) agent-native volumetric reading room for CT and MRI ([source](https://github.com/TheGreatAxios/faraday))
 - [fideus](https://fideus.io/) develops the [ITK-Wasm](https://docs.itk.org/projects/wasm/en/latest/) plugins
-- [FMRIB's Software Library (FSL)](https://fsl.fmrib.ox.ac.uk/) cloud tools and [documentation](https://fsl.fmrib.ox.ac.uk/fsl/docs/#/structural/bet/)
+- [FMRIB's Software Library (FSL)](https://fsl.fmrib.ox.ac.uk/) cloud tools and [documentation](https://fsl.fmrib.ox.ac.uk/fsl/docs/structural/bet.html)
 - [FreeBrowse](https://github.com/freesurfer/freebrowse) FreeSurfer viewer from the [Laboratories for Computational Neuroimaging](https://lcn.martinos.org/)
 - [FSL Clinical](https://fslclinical.com/) brain imaging reports
 - [Galaxy](https://github.com/galaxyproject/galaxy) web platform for research that embeds [NiiVue](https://github.com/galaxyproject/galaxy/pull/19995)

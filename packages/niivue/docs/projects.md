@@ -70,6 +70,7 @@ viewers inside large analysis suites and data platforms.
 - [NeuroGuessr](https://github.com/NeuroSainteAnne/neuroguessr) neuroanatomy learning game with brain atlases and solo and multiplayer modes
 - [Neuroimaging Pattern Masks](https://github.com/canlab/Neuroimaging_Pattern_Masks) atlases and pattern-based brain signatures from CANlab
 - [Neuroinformatics Research and Development Group](http://neuroinformatics.uw.edu/) embeds NiiVue in [tractoscope](https://github.com/nrdg/tractoscope)
+- [NeuroPilot](https://wanda-cyberbench.com/) neuroimaging processing and quality-control workflows with embedded NiiVue review dashboards ([source](https://github.com/billy-lyc/NeuroPilot))
 - [NeuroScan AI](https://neuroscan-ai-research.vercel.app/) brain MRI tumor analysis research demo ([source](https://github.com/Stochastic-Research-Labs/NeuroScan-AI))
 - [neurosift](https://github.com/flatironinstitute/neurosift) NWB visualization and DANDI exploration
 - [neurosynth compose](https://compose.neurosynth.org/) meta-analysis [display](https://compose.neurosynth.org/meta-analyses/qKZkqm5STSqo)
@@ -90,6 +91,7 @@ viewers inside large analysis suites and data platforms.
 - [Parkinson's Insight Engine (PIE)](https://github.com/MJFF-ResearchCommunity/PIE) local brain imaging explorer for participant scans, regional segmentations and registered overlays
 - [Pennsieve Visualization](https://github.com/Pennsieve/Pennsieve-Visualization) data viewers for the Pennsieve platform, using NiiVue for NIfTI and OME-Zarr volumes
 - [Plurimedia](https://www.plurimedia.it/) medical image visualization in client work
+- [QC-Studio](https://github.com/nipoppy/qc-studio) Nipoppy's neuroimaging quality-control app for reviewing scans, overlays and image-quality metrics and exporting ratings
 - [qmrust](https://qmrlab.org/qmrust/app/) native-Rust toolkit for quantitative MRI
 - [QSMbly](https://qsmbly.neurodesk.org/) quantitative susceptibility mapping in your browser
 - [QuantCo](https://www.quantco.com/) medical imaging workflows
@@ -103,6 +105,7 @@ viewers inside large analysis suites and data platforms.
 - [Slice:Drop Reloaded](https://gaiborjosue.github.io/slicedrop.github.com/reload/) extends the original [slicedrop](https://slicedrop.com/)
 - [SpinalCordToolbox](https://sct.neurodesk.org/) spinal cord MRI segmentation in the browser
 - [SpinLab NIfTI Viewer](https://spinlab.mrispin.com/nifti-viewer) browser-based viewer in the SpinLab neuroimaging pipeline platform from MRISpin
+- [Stamatis AI](https://stamatis.ai/) medical imaging dashboard with scan upload, processing status and a NiiVue volume viewer ([case study](https://taskmilo.vercel.app/case-studies/medical-imaging-ai))
 - [system-onco](https://github.com/krishxchowta/system-onco) brain MRI research dashboard with MONAI segmentation and Grad-CAM
 - [T2Lesion](https://niivue.github.io/T2lesion/) input data and segmented lesion masks
 - [TACC Core Portal](https://github.com/TACC/Core-Portal) web portal for TACC supercomputers with NiiVue previews of imaging files

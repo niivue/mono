@@ -2465,6 +2465,14 @@ export function initInteraction(ctrl: NiiVue): void {
       evt.preventDefault()
     }
   }
+  // A middle drag: browser auto-scroll (Windows, Linux) would fight it.
+  ctrl._eventListeners.mousedown = (e: Event) => {
+    if (
+      (e as MouseEvent).button === 1 &&
+      ctrl.model.interaction.middleDragMode !== DRAG_MODE.none
+    )
+      e.preventDefault()
+  }
   ctrl._eventListeners.pointerdown = (e: Event) => {
     const evt = e as PointerEvent
     if (pinchPointer(ctrl, evt, 'down')) return
@@ -2940,8 +2948,7 @@ export function initInteraction(ctrl: NiiVue): void {
         DragModes.setDragPreview(ctrl, null)
       }
       if (mode === DRAG_MODE.crosshair) {
-        const mm = pickOnActiveSlice(ctrl, px, py)
-        if (mm) ctrl._setCrosshairPos(mm, NaN, false)
+        DragModes.placeCrosshairAt(ctrl, px, py)
       } else if (
         mode === DRAG_MODE.pan ||
         mode === DRAG_MODE.slicer3D ||
@@ -3657,11 +3664,9 @@ export function initInteraction(ctrl: NiiVue): void {
       ctrl.dragEndXY = [px, py]
 
       switch (ctrl._activeDragMode) {
-        case DRAG_MODE.crosshair: {
-          const mm = pickOnActiveSlice(ctrl, px, py)
-          if (mm) ctrl._setCrosshairPos(mm, NaN, false)
+        case DRAG_MODE.crosshair:
+          DragModes.placeCrosshairAt(ctrl, px, py)
           break
-        }
         case DRAG_MODE.pan:
           DragModes.dragForPanZoom(ctrl)
           ctrl.drawScene()
@@ -3915,6 +3920,7 @@ export function initInteraction(ctrl: NiiVue): void {
   }
   // Add event listeners (pointer events on canvas with capture for drag tracking)
   ctrl.canvas?.addEventListener('contextmenu', ctrl._eventListeners.contextmenu)
+  ctrl.canvas?.addEventListener('mousedown', ctrl._eventListeners.mousedown)
   ctrl.canvas?.addEventListener('pointerdown', ctrl._eventListeners.pointerdown)
   ctrl.canvas?.addEventListener('pointerup', ctrl._eventListeners.pointerup)
   ctrl.canvas?.addEventListener(
@@ -3946,6 +3952,7 @@ export function initInteraction(ctrl: NiiVue): void {
 
 const CANVAS_EVENTS = [
   'contextmenu',
+  'mousedown',
   'pointerdown',
   'pointerup',
   'pointercancel',

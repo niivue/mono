@@ -58,9 +58,9 @@ function isDenseFormat(json: Record<string, unknown>): boolean {
   )
 }
 
-/** Sparse format: nodes[] array of objects + edges[] array of objects */
+/** Sparse format: nodes[] array of objects, and edges[] unless it has none */
 function isSparseFormat(json: Record<string, unknown>): boolean {
-  return Array.isArray(json.nodes) && Array.isArray(json.edges)
+  return Array.isArray(json.nodes)
 }
 
 function readDense(
@@ -88,7 +88,7 @@ function readSparse(
   fileOptions: Partial<NVConnectomeOptions>,
 ): ConnectomeFileData {
   const rawNodes = json.nodes as Array<Record<string, unknown>>
-  const rawEdges = json.edges as Array<Record<string, unknown>>
+  const rawEdges = (json.edges ?? []) as Array<Record<string, unknown>>
 
   const nodes: NVConnectomeNode[] = rawNodes.map((n) => ({
     name: (n.name as string) ?? '',

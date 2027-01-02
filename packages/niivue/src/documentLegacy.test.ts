@@ -5,7 +5,7 @@ const LEGACY: LegacyDocument = {
   sceneData: {
     azimuth: 110,
     elevation: 10,
-    crosshairPos: [0.5, 0.5, 0.6],
+    crosshairPos: { 0: 0.5, 1: 0.5, 2: 0.6 }, // JSON of a Float32Array
     volScaleMultiplier: 1.43,
     clipPlane: [1, 0, 0, -0.05],
   },
@@ -49,8 +49,19 @@ describe('convertLegacyDocument', () => {
 
   test('maps sceneData to scene (volScaleMultiplier -> scaleMultiplier)', () => {
     expect(doc.scene?.azimuth).toBe(110)
-    expect(doc.scene?.crosshairPos).toEqual([0.5, 0.5, 0.6])
+    expect(doc.scene?.crosshairPos).toBeUndefined()
+    expect(doc.legacyCrosshairPos).toEqual([0.5, 0.5, 0.6])
     expect(doc.scene?.scaleMultiplier).toBe(1.43)
+    expect(
+      convertLegacyDocument({ imageOptionsArray: [{ url: 'base.nii' }] }).doc
+        .legacyCrosshairPos,
+    ).toEqual([0.5, 0.5, 0.5])
+    expect(
+      convertLegacyDocument({
+        ...LEGACY,
+        imageOptionsArray: [{}, { url: 'overlay.nii' }],
+      }).doc.legacyCrosshairPos,
+    ).toBeUndefined()
   })
 
   test('maps opts into the right groups (and colors onto scene)', () => {

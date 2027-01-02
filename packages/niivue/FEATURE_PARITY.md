@@ -129,14 +129,14 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 | Colorbar visibility | ✅ | `isColorbarVisible` |
 | Ruler visibility | ✅ | `isRulerVisible` (2D tiles, mosaic render tiles; not `global3d`, whose camera is perspective); `rulerUnits` fixes the unit |
 | Orient cube visibility | ✅ | `isOrientCubeVisible` (3D render). New: `sliceCompassSize` adds a compass to each 2D slice, off (0) by default |
-| 3D crosshair visibility | ✅ | `is3DCrosshairVisible`, render tiles only, as 0.x. Arms a volume render or mesh hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`), or at `meshXRay` when it is above 0 |
+| 3D crosshair visibility | ✅ | `is3DCrosshairVisible`, render tiles only, as 0.x. Arms a volume render or mesh hides are redrawn at 15% opacity, as 0.x (`hiddenArmAlpha`) |
 | Radiological convention | ✅ | `isRadiological` |
 | Sagittal nose left (`sagittalNoseLeft`) | ✅ | `isSagittalNoseLeft`, independent of `isRadiological` as in the old package. Default `null` follows `isRadiological` (radiological: nose left), so unset scenes and documents render as before; `true`/`false` override. Classic NVD `opts.sagittalNoseLeft` is mapped |
 | 2D rotate / flip | ✅ | New (not in the old package; for OHIF viewport rotate/flip): `rotation2D`, `isFlipped2DHorizontal`, `isFlipped2DVertical`. `rotate2D(quarterTurns)` / `flip2D(axis)` act on screen. Slice tiles only, both backends; labels, ruler and picking follow |
 | Nearest interpolation | ✅ | `volumeIsNearestInterpolation`, or per volume `isNearestInterpolation`. Otherwise continuous overlays are resliced onto the background grid trilinearly, labels and RGB by nearest voxel |
 | Multiplanar equal size | ✅ | `isEqualSize` |
 | Mosaic string | ✅ | `mosaicString` property |
-| Drag mode | ✅ | `primaryDragMode` / `secondaryDragMode` |
+| Drag mode | ✅ | `primaryDragMode` / `secondaryDragMode` / `middleDragMode` |
 | Drawing enabled | ✅ | `drawIsEnabled` |
 | Pen value/size/fill | ✅ | Properties |
 | Selection box color | ✅ | Property |
@@ -328,7 +328,7 @@ Tracking which features from the old `niivue` package exist in the new rewrite.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| `primaryDragMode` / `secondaryDragMode` | ✅ | Properties |
+| `primaryDragMode` / `secondaryDragMode` / `middleDragMode` | ✅ | Properties |
 | `setMouseEventConfig` / `getMouseEventConfig` | Not planned | Retired: drag modes are properties (`primaryDragMode`, `secondaryDragMode`, ...) |
 | `setTouchEventConfig` / `getTouchEventConfig` | Not planned | Retired, as for mouse: drag-mode properties |
 | Selection box color | ✅ | Property |

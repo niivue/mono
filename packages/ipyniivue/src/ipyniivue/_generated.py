@@ -345,6 +345,7 @@ bottom] in CSS px. Overlay renderers (e.g."""
 voxel plane, over the slice. 0 or Infinity (the default) draws all mesh
 in front of the slice."""
     mesh_x_ray = traitlets.Float(None, allow_none=True).tag(sync=True)
+    middle_drag_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
     mosaic_string = traitlets.Unicode(None, allow_none=True).tag(sync=True)
     multiplanar_type = traitlets.Float(None, allow_none=True).tag(sync=True)
     orientation_text_position = traitlets.Enum(["edges", "corner"], None, allow_none=True).tag(sync=True)
@@ -1116,6 +1117,14 @@ and its volumes alive."""
         self.send({"cmd": "createSlideDrawing", "args": _make_args(opts)})
 
     def destroy(self) -> None:
+        """Stop the viewer and free its GPU resources.
+
+        The canvas stays yours and can
+        be attached again, so its WebGL2 context lives until the canvas is garbage
+        collected. Browsers allow about 16: a page that discards many canvases can
+        then free each with
+        `canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()`.
+        """
         self.send({"cmd": "destroy", "args": []})
 
     def discard_annotation_step(self, seq: Any) -> None:

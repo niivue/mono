@@ -166,11 +166,9 @@ export function shouldCullCylinder(cylIdx: number, sliceType: number): boolean {
 export const HIDDEN_ARM_ALPHA = 0.15
 
 export function hiddenArmAlpha(
-  meshXRay: number,
   sliceType: number,
   obliqueAngle: number,
 ): number {
-  if (meshXRay > 0) return meshXRay
   if (sliceType === NVConstants.SLICE_TYPE.RENDER || obliqueAngle > 0)
     return HIDDEN_ARM_ALPHA
   return 0

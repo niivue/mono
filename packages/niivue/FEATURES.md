@@ -272,7 +272,7 @@ from the volume pen above: `slideDrawAt`, `slideDrawEnd`, `slideDrawUndo`,
 
 | Feature | Kind | Notes |
 |---|---|---|
-| `primaryDragMode`, `secondaryDragMode` | Prop | `DRAG_MODE` enum: `none(0)`, `contrast(1)`, `measurement(2)`, `pan(3)`, `slicer3D(4)`, `callbackOnly(5)`, `roiSelection(6)`, `angle(7)`, `crosshair(8)`, `windowing(9)`, `crosshairPan(10)` (click sets crosshair, drag past 4 CSS px pans), `slice(11)` (vertical drag steps slices like the wheel) |
+| `primaryDragMode`, `secondaryDragMode`, `middleDragMode` | Prop | `DRAG_MODE` enum: `none(0)`, `contrast(1)`, `measurement(2)`, `pan(3)`, `slicer3D(4)`, `callbackOnly(5)`, `roiSelection(6)`, `angle(7)`, `crosshair(8)`, `windowing(9)`, `crosshairPan(10)` (click sets crosshair, drag past 4 CSS px pans), `slice(11)` (vertical drag steps slices like the wheel) |
 | `setDragMode(modeOrString)` | Method | Convenience |
 | `isSnapToVoxelCenters` | Prop | |
 | `windowingStep`, `isWindowingUpperBoundOnly` | Prop | Windowing drag gain `[width, center]`; upper-bound-only moves just calMax (PET) |
@@ -328,6 +328,7 @@ All flat keys; mirrors the prop list above. Grouping (from source):
 | `hasColormap(name)` | Method | No | |
 | `colormapWindow(name)` | Method | No | `[min, max]` display window a map brings (e.g. `ct_bones` 180..600), else `null` |
 | `lookupColorMap(name)` | Export | No | Returns `ColorMap \| null`; some built-ins (e.g. `ct_bones`) carry a `min`/`max` display window, applied on load and when `setVolume` changes the colormap |
+| `lutrgba8(name, invert?)` | Export | No | 256 RGBA entries (`Uint8ClampedArray`) |
 | `addColormap(name, ColorMap)` | Method | No | `{ R, G, B, A?, I?, labels? }` |
 | `addColormapFromUrl(url, name?)` | Method | Yes | |
 | `addChannelColormap(rgb)` | Export | No | Registers a black-to-`rgb` ramp named `#rrggbb` (an exact omero colour) and returns the name |
@@ -341,9 +342,9 @@ are exported from the package.
 
 | Event | Detail type | When |
 |---|---|---|
-| `locationChange` | `NiiVueLocation` | Crosshair moved (voxel + mm + intensities; `string` names the unit when not mm, e.g. µm) |
+| `locationChange` | `NiiVueLocation` | Crosshair moved or volumes changed (voxel + mm + intensities; `string` names the unit when not mm, e.g. µm) |
 | `frameChange` | `{volume, frame}` | 4D frame changed |
-| `dragRelease` | `DragReleaseInfo` | End of measurement/pan drag |
+| `dragRelease` | `DragReleaseInfo` | End of any drag on a 2D slice; `button` says which |
 | `pointerUp` / `doubleClick` | `{x, y, button, hit}` | `hit` is the tile, as `hitTest` |
 | `legendLabelClick` | `{label, labelValue?, centroid?}` | Legend entry clicked, unless the click toggled visibility |
 | `volumeLoaded` / `meshLoaded` | `{volume}` / `{mesh}` | |

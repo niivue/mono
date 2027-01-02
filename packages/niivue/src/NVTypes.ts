@@ -1382,6 +1382,8 @@ export type RenderDragMode = 'match' | 'rotate' | 'pan' | 'zoom' | 'clipPlane'
 export type InteractionConfig = {
   primaryDragMode: number
   secondaryDragMode: number
+  /** Middle-button drag on a 2D slice, as on an NVSlide pane. Default: pan. */
+  middleDragMode: number
   isSnapToVoxelCenters: boolean
   isYoked3DTo2DZoom: boolean
   wheelZoomAnchor: WheelZoomAnchor
@@ -1734,6 +1736,7 @@ export type NiiVueOptions = {
   // Interaction
   primaryDragMode?: number
   secondaryDragMode?: number
+  middleDragMode?: number
   isSnapToVoxelCenters?: boolean
   isYoked3DTo2DZoom?: boolean
   /** Anchor for the 2D wheel zoom. Default 'crosshair'. See InteractionConfig.wheelZoomAnchor. */
@@ -1780,6 +1783,8 @@ export type NiiVueOptions = {
 // ============================================================
 
 export type DragReleaseInfo = {
+  /** `PointerEvent.button` of the press: 0 left, 1 middle, 2 right. */
+  button: number
   tileIdx: number
   axCorSag: number
   mmLength: number

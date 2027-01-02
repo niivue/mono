@@ -67,8 +67,8 @@ those rebuilds the viewer and reloads its images.
 />
 ```
 
-`onLocationChange` fires when the user moves the crosshair. The callbacks
-can change between renders without rebuilding the viewer.
+`onLocationChange` fires when the crosshair moves or the volumes change.
+The callbacks can change between renders without rebuilding the viewer.
 
 `NvViewer` does not hand out its NiiVue instance. If you need it, for
 example to draw or to save the scene, use a

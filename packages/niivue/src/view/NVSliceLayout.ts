@@ -1572,7 +1572,6 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
   const { canvasWH, extentsMin, extentsMax } = config
   const sliceType = config.sliceType
   const orientation = orientationOf(config)
-  const isEqual = config.isMultiplanarEqualSize ?? false
   const mosaic = config.sliceMosaicString ?? ''
   const heroFraction = config.heroImageFraction ?? 0
 
@@ -1596,16 +1595,9 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
     ]
   }
 
-  const range = vec3.create()
-  vec3.sub(range, extentsMax, extentsMin)
-  const maxDim = Math.max(range[0], range[1], range[2])
-
-  const screens = isEqual
-    ? buildEqualScreens(extentsMin, extentsMax, orientation, maxDim)
-    : buildScreens(extentsMin, extentsMax, orientation)
-
-  // Single slice
+  // Single slice: no other tile to match, so isMultiplanarEqualSize is ignored
   if (sliceType !== NVConstants.SLICE_TYPE.MULTIPLANAR) {
+    const screens = buildScreens(extentsMin, extentsMax, orientation)
     const idx = sliceType // AXIAL=0, CORONAL=1, SAGITTAL=2
     const fovMM = screens[idx].screen?.fovMM
     if (!fovMM) {

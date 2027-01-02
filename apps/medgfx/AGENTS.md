@@ -345,7 +345,7 @@ a synchronized group, so anything inside it is compiled into the appex.
   back to the MZ3 reader when neither is known — so without a usable `name` a
   fully-escaped route makes `.mz3` work by accident while every other mesh
   format fails.
-- **`attachToCanvas` replaces the canvas element**, so `quicklook.ts` resolves
+- **`attachToCanvas` can replace the canvas element**, so `quicklook.ts` resolves
   it by `id` at every use. Do not add a `ResizeObserver`; NiiVue installs its
   own and owns `devicePixelRatio`.
 - **Crosshair and `meshXRay` are off on the mesh branch only.** Both are right

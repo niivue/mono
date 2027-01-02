@@ -1340,11 +1340,7 @@ export abstract class NVViewBase<
       // Redraw occluded arms once, after both volumes and meshes have written depth.
       const hiddenAlpha =
         chSlot >= 0
-          ? hiddenArmAlpha(
-              md.mesh.xRay,
-              tile.axCorSag,
-              md.volumes[0]?.oblique_angle ?? 0,
-            )
+          ? hiddenArmAlpha(tile.axCorSag, md.volumes[0]?.oblique_angle ?? 0)
           : 0
       // Layer 2b + 2b-xray: Meshes
       const meshes =

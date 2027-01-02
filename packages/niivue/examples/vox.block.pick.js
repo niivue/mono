@@ -232,7 +232,7 @@ function linkFromParent(mm) {
 }
 
 function linkFromBlock(mm) {
-  if (!linkCheck.checked || syncing) return
+  if (!linkCheck.checked || syncing || !picked?.block) return
   syncing = true
   nv1.setCrosshairPos([mm[0], mm[1], mm[2]])
   syncing = false

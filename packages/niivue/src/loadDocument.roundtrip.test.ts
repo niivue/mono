@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { compress } from '@/codecs/NVGz'
+import { convertLegacyDocument } from '@/documentLegacy'
 import NiiVue, { SLICE_TYPE, VOLUME_RENDER_MODE } from '@/index'
 import { defaultSignalDisplay } from '@/signal/processing'
 import { devImageUrl, documentFile, serveDevImages } from '@/testing/headless'
 import { buildMultiIfd } from '@/volume/tiffBuilders'
+import { createNiftiArray } from '@/volume/utils'
 
 // NVDocument save/reload through a real controller, with no canvas attached:
 //   - linkData: reference volumes by URL instead of embedding their bytes.
@@ -21,6 +23,39 @@ const jsonFile = (doc: unknown, name: string) =>
   new File([JSON.stringify(doc)], name, { type: 'application/json' })
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
+
+test('a converted classic crosshair stays in the first volume when an overlay extends the scene', async () => {
+  const volume = (x: number) =>
+    new File(
+      [
+        createNiftiArray(
+          [2, 2, 2],
+          [1, 1, 1],
+          [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          2,
+          new Uint8Array(8),
+        ),
+      ],
+      'v.nii',
+    )
+  const { doc } = convertLegacyDocument({
+    sceneData: { crosshairPos: [0.25, 0.5, 0.75] },
+    imageOptionsArray: [{ url: 'base.nii' }, { url: 'overlay.nii' }],
+  })
+  const nv = new NiiVue()
+  await nv.loadDocument(jsonFile(doc, 'classic.json'), {
+    resolveUrl: (url) => volume(url === 'base.nii' ? 0 : 2),
+  })
+  expect(nv.getCrosshairPos()).toEqual([0, 0.5, 1])
+  const restored = new NiiVue()
+  let readout = ''
+  restored.addEventListener('locationChange', (e) => {
+    readout = e.detail.string
+  })
+  await restored.loadDocument(documentFile(nv.serializeDocument(), 'saved.nvd'))
+  expect(readout).toStartWith('0×0.5×1 =')
+  expect(restored.getCrosshairPos()).toEqual([0, 0.5, 1])
+})
 
 test('linkData: a linked document omits volume bytes and refetches from the URL', async () => {
   const nv = new NiiVue({ backend: 'webgl2' })

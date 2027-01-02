@@ -71,15 +71,10 @@ function applyTool() {
 }
 toolSelect.onchange = applyTool
 
-let button = 0
-// On the container: a renderer switch replaces the canvas.
-$('canvas-container').addEventListener('pointerdown', (e) => {
-  button = e.button
-})
 nv1.addEventListener('dragRelease', (e) => {
   const shape = SHAPES[toolSelect.value]
   const info = e.detail
-  if (shape === undefined || button !== 0 || !info.mmLength) return
+  if (shape === undefined || info.button !== 0 || !info.mmLength) return
   nv1.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
 })
 nv1.addEventListener('clickToSegment', (e) => {

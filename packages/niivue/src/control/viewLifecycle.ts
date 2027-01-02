@@ -185,7 +185,8 @@ export function createViewLifecycle(
       ? [onlyBackend]
       : ctrl.opts.backend === 'webgl2'
         ? ['webgl2']
-        : ['webgpu', 'webgl2']
+        : // Twice: a first WebGL2 attempt can find the canvas locked.
+          ['webgpu', 'webgl2', 'webgl2']
     let lastError: unknown
     let contextLocked = false
     let view: ViewInstance | null = null
@@ -200,7 +201,9 @@ export function createViewLifecycle(
           log.warn('Cannot fall back to webgl2 on a shared canvas; aborting')
           break
         }
-        replaceCanvasElement(ctrl, contextLocked)
+        // The caller holds this canvas (a React ref, its listeners): swap it
+        // only when the failed backend locked its context.
+        if (contextLocked) replaceCanvas(ctrl)
         canvas = ctrl.canvas as HTMLCanvasElement
         registerCanvasInstance(ctrl, canvas)
         log.warn(
@@ -218,7 +221,8 @@ export function createViewLifecycle(
       } catch (error) {
         lastError = error
         log.error(`Failed to initialize ${backend} view:`, error)
-        contextLocked = backend === 'webgpu' && Boolean(candidate.context)
+        // A canvas that gives no WebGL2 context may be locked from before.
+        contextLocked = backend === 'webgl2' || Boolean(candidate.context)
         try {
           candidate.destroy()
         } catch {

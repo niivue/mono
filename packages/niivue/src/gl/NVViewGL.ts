@@ -1,6 +1,6 @@
 import { GlLineRenderer, type LineData } from '@niivue/uikit'
 import { mat4, type vec3 } from 'gl-matrix'
-import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
+import { effectiveDevicePixelRatio, setCanvasPixels } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
@@ -920,8 +920,7 @@ export default class NVGlview extends NVViewBase<
     const rect = this.canvas.getBoundingClientRect()
     const targetW = Math.max(1, Math.floor(rect.width * dpr))
     const targetH = Math.max(1, Math.floor(rect.height * dpr))
-    if (this.canvas.width !== targetW) this.canvas.width = targetW
-    if (this.canvas.height !== targetH) this.canvas.height = targetH
+    setCanvasPixels(this.canvas, targetW, targetH)
     this._computeBoundsPixels()
     const bw = this._boundsWidth
     const bh = this._boundsHeight

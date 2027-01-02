@@ -1,6 +1,6 @@
 import { type LineData, WgpuLineRenderer } from '@niivue/uikit'
 import { mat4, type vec3 } from 'gl-matrix'
-import { effectiveDevicePixelRatio } from '@/devicePixelRatio'
+import { effectiveDevicePixelRatio, setCanvasPixels } from '@/devicePixelRatio'
 import { defaultMatcap } from '@/documentMatcap'
 import { log } from '@/logger'
 import * as NVTransforms from '@/math/NVTransforms'
@@ -1521,8 +1521,7 @@ export default class NVView extends NVViewBase<
     const canvasChanged =
       this.canvas.width !== newW || this.canvas.height !== newH
     if (canvasChanged) {
-      this.canvas.width = newW
-      this.canvas.height = newH
+      setCanvasPixels(this.canvas, newW, newH)
       this.context.configure({
         device: this.device,
         format: this.preferredCanvasFormat,

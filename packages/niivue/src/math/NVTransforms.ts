@@ -1582,6 +1582,12 @@ function computeObliqueAngle(mtx44: mat4): number {
   return oblique_angle
 }
 
+/**
+ * World mm as a RAS voxel, `frac` unrounded. Rounded, it is the voxel the
+ * renderer samples, by the same float32 steps: floor(texture fraction * dim).
+ * Rounding the unrounded voxel instead can give the neighbour for a point
+ * between two slices, where the default crosshair is on an even dim.
+ */
 export function mm2vox(
   nvImage: NVImage,
   mm: ArrayLike<number>,
@@ -1589,6 +1595,18 @@ export function mm2vox(
 ): vec3 | Float32Array {
   if (!nvImage.matRAS) {
     throw new Error('matRAS undefined')
+  }
+  const { frac2mm, dimsRAS } = nvImage
+  const mm2tex =
+    !frac && frac2mm && dimsRAS && mat4.invert(mat4.create(), frac2mm as mat4)
+  if (mm2tex && dimsRAS) {
+    const tex = vec4.fromValues(mm[0], mm[1], mm[2], 1)
+    vec4.transformMat4(tex, tex, mm2tex)
+    return new Float32Array([
+      Math.floor(tex[0] * dimsRAS[1]),
+      Math.floor(tex[1] * dimsRAS[2]),
+      Math.floor(tex[2] * dimsRAS[3]),
+    ])
   }
   const sform = mat4.clone(nvImage.matRAS)
   const out = mat4.clone(sform)

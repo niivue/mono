@@ -3,7 +3,7 @@ import type { NVImage } from '@/NVTypes'
 import { makeMockVolume, makeNiftiHeader } from '@/testing/volumeFixtures'
 import { markVolumeDataChanged } from '@/volume/dataVersion'
 import { computeModulationData } from '@/volume/modulation'
-import { prepareRGBAData, rgbaTextureKey } from './NVOrient'
+import { computeNegRange, prepareRGBAData, rgbaTextureKey } from './NVOrient'
 
 const DT_RGB24 = 128
 const DT_RGBA32 = 2304
@@ -147,4 +147,17 @@ describe('prepareRGBAData', () => {
     rgb.calMin = 0
     expect(rgbaTextureKey(rgb)).not.toBe(key)
   })
+})
+
+test('equal negative limits still leave the shaders a range', () => {
+  const mask = makeMockVolume({
+    colormapNegative: 'winter',
+    calMinNeg: -1,
+    calMaxNeg: -1,
+  })
+  const { mnNeg, mxNeg } = computeNegRange(mask)
+  expect(mnNeg).toBe(-1)
+  // As the float32 uniform the shaders compare with.
+  expect(Math.fround(mxNeg)).toBeGreaterThan(-1)
+  expect(mxNeg).toBeCloseTo(-1)
 })

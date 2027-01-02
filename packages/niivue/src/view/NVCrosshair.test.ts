@@ -17,18 +17,17 @@ describe('hiddenArmAlpha', () => {
       SLICE_TYPE.CORONAL,
       SLICE_TYPE.SAGITTAL,
     ]) {
-      expect(hiddenArmAlpha(0, sliceType, OBLIQUE)).toBe(0.15)
+      expect(hiddenArmAlpha(sliceType, OBLIQUE)).toBe(0.15)
     }
   })
 
   test('an axis-aligned volume needs no redraw', () => {
-    expect(hiddenArmAlpha(0, SLICE_TYPE.AXIAL, 0)).toBe(0)
+    expect(hiddenArmAlpha(SLICE_TYPE.AXIAL, 0)).toBe(0)
   })
 
   test('render tiles redraw hidden arms on any volume, as NiiVue 0.x', () => {
-    expect(hiddenArmAlpha(0, SLICE_TYPE.RENDER, 0)).toBe(0.15)
-    expect(hiddenArmAlpha(0, SLICE_TYPE.RENDER, OBLIQUE)).toBe(0.15)
-    expect(hiddenArmAlpha(0.3, SLICE_TYPE.RENDER, 0)).toBe(0.3)
+    expect(hiddenArmAlpha(SLICE_TYPE.RENDER, 0)).toBe(0.15)
+    expect(hiddenArmAlpha(SLICE_TYPE.RENDER, OBLIQUE)).toBe(0.15)
   })
 })
 

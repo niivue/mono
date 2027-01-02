@@ -14,8 +14,9 @@ under the canvas shows the events it fires.
 
 ## Drag modes
 
-`primaryDragMode` sets what a left-button drag does, and `secondaryDragMode`
-sets the right button. Both take a `DRAG_MODE` value:
+`primaryDragMode` sets what a left-button drag does, `secondaryDragMode` the
+right button and `middleDragMode` the middle button on 2D slices (default
+`pan`). Each takes a `DRAG_MODE` value:
 
 | Mode | What a drag does |
 |------|------------------|
@@ -132,14 +133,14 @@ nv.addEventListener('locationChange', (e) => {
 
 The events you will use most:
 
-- `locationChange`: the crosshair moved. `detail` has `mm`, `vox`, the
+- `locationChange`: the crosshair moved or the volumes changed. `detail` has `mm`, `vox`, the
   per-volume `values`, and a ready-made `string`.
 - `legendLabelClick` reports the selected `label` and, when available, its
   `labelValue` and `centroid` in mm. The [CIFTI demo](/gallery/cifti/)
   uses this to navigate other views even when the label is absent from the
   clicked hemisphere. Toggling visibility with a swatch skips this event.
-- `dragRelease`: a drag ended on a slice, with its start and end points and
-  `mmLength`.
+- `dragRelease`: a drag ended on a slice, with its `button`, start and end points
+  and `mmLength`.
 - `annotationChanged`: a measurement or angle finished (action `draw`; its
   `stats.length` or `stats.angle`), or another annotation change.
 - `pointerUp`: any button release, with canvas `x`, `y`, `button` and `hit`, the

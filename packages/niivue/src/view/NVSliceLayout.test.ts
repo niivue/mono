@@ -1543,3 +1543,11 @@ test('snapToShownSlice picks the slice the renderer shows', async () => {
     expect(v[1]).toBeCloseTo(y < 0 ? 0 : (vol.dimsRAS as number[])[2] - 1) // mm2vox may give -0
   }
 })
+
+test('isEqualSize leaves a single-slice view alone', () => {
+  const extentsMin = vec3.fromValues(0, 0, 0)
+  const extentsMax = vec3.fromValues(10, 10, 40)
+  const single = (isMultiplanarEqualSize: boolean) =>
+    screenSlicesLayout(cfg({ extentsMin, extentsMax, isMultiplanarEqualSize }))
+  expect(single(true)).toEqual(single(false))
+})

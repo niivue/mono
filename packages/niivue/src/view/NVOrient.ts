@@ -26,6 +26,9 @@ export function computeNegRange(nvimage: NVImage): {
       mxNeg = Math.max(calMinNeg, calMaxNeg)
     }
   }
+  // The shaders read an empty range as "no negative colormap" and draw below
+  // mxNeg, so equal limits need a sliver: then values at the limit draw too.
+  if (mnNeg === mxNeg && mnNeg < 0) mxNeg = mnNeg * (1 - 2 ** -20)
   return { mnNeg, mxNeg }
 }
 

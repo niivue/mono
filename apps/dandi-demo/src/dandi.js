@@ -289,6 +289,8 @@ let slideView = null
 // Monotonic: a dataset switch bumps it so a superseded load's async tail is
 // discarded instead of installing itself over the newer scene.
 let loadToken = 0
+// The load whose volume is shown. Until it matches, locations are the old one's.
+let shownToken = 0
 let chunkSource = null
 let activeCv = null
 let slide = null
@@ -599,7 +601,7 @@ function syncPlaneControl() {
 // a store without an affine, or what its RFC-4 orientations reverse) counts
 // from the other end.
 function onLocationChange(event) {
-  if (!els.follow.checked || !chunkSource) return
+  if (!els.follow.checked || !chunkSource || shownToken !== loadToken) return
   const vox = event.detail?.vox
   if (!vox) return
   const depthAxis = AXIS_INDEX[els.axis.value]
@@ -1022,6 +1024,7 @@ async function loadDataset() {
     updateProvenance(def)
     await loadVolumetric(def, token)
     if (token !== loadToken) return
+    shownToken = token
     els.window.value = `${formatValue(windowRange[0])},${formatValue(
       windowRange[1],
     )}`

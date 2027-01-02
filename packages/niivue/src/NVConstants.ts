@@ -773,6 +773,7 @@ export function normalizeSettings(m: {
 export const INTERACTION_DEFAULTS: InteractionConfig = {
   primaryDragMode: DRAG_MODE.crosshair,
   secondaryDragMode: DRAG_MODE.contrast,
+  middleDragMode: DRAG_MODE.pan,
   isSnapToVoxelCenters: false,
   isYoked3DTo2DZoom: false,
   wheelZoomAnchor: 'crosshair',

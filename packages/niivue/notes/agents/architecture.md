@@ -8,12 +8,11 @@ Moved from `packages/niivue/AGENTS.md`; read it when working on the controller/m
 tries the configured backend, then — when WebGPU was requested — falls back to WebGL2
 if `init()` throws (e.g. `requestAdapter()` returns null because the browser's graphics
 acceleration is off; note `navigator.gpu` can exist yet yield no adapter, so the
-pre-init `enforceBackendAvailability` check isn't enough). The failed attempt may lock
-the canvas's context type, so the fallback swaps in a fresh canvas via
-`replaceCanvasElement` (now `oldCanvas.cloneNode(false)`, preserving width/height/
-data-*/aria/tabindex; external listeners on the original canvas are NOT preserved).
-A detached canvas (no `parentNode`) is kept unless the failed WebGPU attempt
-locked its context; then it is cloned and the clone is published via `viewAttached`.
+pre-init `enforceBackendAvailability` check isn't enough). The canvas is kept unless the failed
+attempt locked its context type; then the fallback swaps in a fresh one via `replaceCanvas`
+(`oldCanvas.cloneNode(false)`, preserving width/height/data-*/aria/tabindex; external
+listeners on the original canvas are NOT preserved), published via `viewAttached`.
+A WebGL2 attempt that fails after WebGPU retries once on a fresh canvas.
 A backend switch, or an antialias change under WebGL2, clones a detached canvas too.
 The fallback is declined for a SHARED canvas (`getCanvasInstances` size > 1) — replacing
 it would desync sibling controllers — surfacing the overlay instead. Only `init()` is

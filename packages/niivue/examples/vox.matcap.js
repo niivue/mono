@@ -34,7 +34,6 @@ const MATCAPS = { Cortex: cortex, Shiny: shiny }
 const nv1 = new NiiVue({
   backgroundColor: [0.2, 0.2, 0.2, 1],
   isColorbarVisible: true,
-  meshXRay: 0.1,
   matcaps: MATCAPS,
   showRender: SHOW_RENDER.ALWAYS,
 })
@@ -66,9 +65,6 @@ colormapSelect.onchange = () => {
 }
 darkCheck.onclick = function () {
   nv1.volumeIsAlphaClipDark = this.checked
-}
-document.getElementById('xrayCheck').onclick = function () {
-  nv1.meshXRay = +this.checked * 0.1
 }
 
 for (const cmap of nv1.colormapNames('continuous')) {

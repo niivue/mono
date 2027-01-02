@@ -246,7 +246,7 @@ enum InspectorSettings {
 
     static let seeThroughSurfaces = NiiVueSetting(
         title: "See-through 3D Surfaces",
-        help: "Reveal the cursor through rendered surfaces.",
+        help: "Reveal meshes through rendered surfaces.",
         binding: { $0.meshXRayEnabledBinding }
     )
 

@@ -113,6 +113,7 @@ export function dragForCrosshairPan(ctrl: NiiVue): boolean {
 /** Return the DRAG_MODE for a given mouse button on 2D slice tiles. */
 export function getDragModeForButton(ctrl: NiiVue, button: number): number {
   if (button === 0) return ctrl.model.interaction.primaryDragMode
+  if (button === 1) return ctrl.model.interaction.middleDragMode
   if (button === 2) return ctrl.model.interaction.secondaryDragMode
   return DRAG_MODE.none
 }
@@ -269,6 +270,7 @@ function buildDragReleaseInfo(ctrl: NiiVue): DragReleaseInfo | null {
   )
 
   return {
+    button: ctrl.activeButton ?? 0,
     tileIdx: tileHit.tileIndex,
     axCorSag: tileHit.sliceType,
     mmLength,
@@ -369,8 +371,7 @@ export function handleDragRelease(ctrl: NiiVue, isCancelled = false): void {
       crosshairPanThresholdPx(ctrl),
     )
   ) {
-    const mm = screenSlicePickAt(ctrl, ctrl.dragEndXY[0], ctrl.dragEndXY[1])
-    if (mm) ctrl._setCrosshairPos(mm, NaN, false)
+    placeCrosshairAt(ctrl, ctrl.dragEndXY[0], ctrl.dragEndXY[1])
   }
 
   // Angle: drag the first arm to the vertex, then the second arm follows the
@@ -708,6 +709,27 @@ function screenSlicePickAt(
     py,
     ctrl.activeTileHit,
   )
+}
+
+/** Move the crosshair to a canvas pixel of the pressed tile. A crosshair left
+ * between two slices, where either could be read, goes to the one shown. */
+export function placeCrosshairAt(ctrl: NiiVue, px: number, py: number): void {
+  let mm = screenSlicePickAt(ctrl, px, py)
+  const hit = ctrl.activeTileHit
+  if (!mm || !hit) return
+  const vol = ctrl.model.getVolumes()[0]
+  if (vol?.matRAS) {
+    const edge =
+      NVTransforms.mm2vox(vol, mm, true)[sliceTypeDim(hit.sliceType)] + 0.5
+    if (Math.abs(edge - Math.round(edge)) < 1e-3)
+      mm = NVSliceLayout.snapToShownSlice(
+        ctrl.model,
+        ctrl.view?.screenSlices[hit.tileIndex],
+        hit.sliceType,
+        mm,
+      )
+  }
+  ctrl._setCrosshairPos(mm, NaN, false)
 }
 
 /** mm coordinates of the drag start and end, or null if either misses a slice. */

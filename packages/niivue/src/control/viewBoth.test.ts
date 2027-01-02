@@ -37,8 +37,8 @@ const liveCtrl = (
     opts: { backend, ...over?.opts },
   })
 
-test('a webgpu to webgl2 fallback on a detached canvas keeps the caller canvas', async () => {
-  const userCanvas = fakeCanvas(false)
+test('a webgpu to webgl2 fallback without a webgpu context keeps the caller canvas', async () => {
+  const userCanvas = fakeCanvas()
   const ctrl = fakeViewCtrl(null, { opts: { backend: 'webgpu' } })
   await attachToCanvas(ctrl, userCanvas)
   expect(ctrl.opts.backend).toBe('webgl2')

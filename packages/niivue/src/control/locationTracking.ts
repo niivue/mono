@@ -48,8 +48,8 @@ export function buildLocationMessage(
   slide: NiiVueLocationSlide | null = null,
   always = false,
 ): NiiVueLocation | null {
-  if (!always && ctx.volumes.length === 0 && ctx.meshes.length === 0 && !slide)
-    return null
+  const isEmpty = !ctx.volumes.length && !ctx.meshes.length && !slide
+  if (isEmpty && !always) return null
   // Dynamic decimal places based on field of view
   const [, , range] = ctx.model.sceneExtentsMinMax()
   const fov = Math.max(Math.max(range[0], range[1]), range[2])
@@ -172,7 +172,7 @@ export function buildLocationMessage(
     frac: [frac[0], frac[1], frac[2]],
     xy: [ctx.lastPointerX, ctx.lastPointerY],
     values,
-    string: str,
+    string: isEmpty ? '' : str,
   }
   if (slide) msg.slide = slide
   return msg

@@ -1,3 +1,19 @@
+## 1.0.0-rc.432 (2027-01-02)
+
+### Fixes
+
+- **niivue:** voxel lookup, canvas size, events and docs from 1.0 migrations ([#1122](https://github.com/niivue/mono/pull/1122))
+
+### Updated Dependencies
+
+- Updated niivue to 1.0.0-rc.380
+- Updated nv-ext-drawing to 1.0.0-rc.382
+- Updated nv-ext-tile to 1.0.0-rc.298
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.431 (2027-01-02)
 
 ### Updated Dependencies

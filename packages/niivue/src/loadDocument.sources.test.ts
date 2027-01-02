@@ -655,6 +655,33 @@ test('loads keep the newest of each kind, in call order', async () => {
     await nv.loadVolumes([{ url: url(b) }])
     await batch
     expect(scene()).toEqual([[url(b)], 0])
+    // Dropped together, the files replace the scene, not each other. An older
+    // load that lands first is part of that scene, not of the drop.
+    const older = nv.loadVolumes([{ url: url(hippo) }])
+    const sidecar = new File([], 'x.json')
+    sidecar.text = async () => {
+      await older
+      return '{}'
+    }
+    const both = [await file(a), await file(b)]
+    const names = both.map((f) => f.name)
+    await nv.loadFiles([sidecar, ...both])
+    expect(nv.volumes.map((v) => v.name)).toEqual(names)
+    // So do files dropped on the thumbnail, once it is hidden.
+    await nv.removeAllVolumes()
+    nv.isThumbnailVisible = true
+    const unreadable = new File(['x'], 'unreadable.nii')
+    await nv.loadFiles([unreadable, ...both])
+    await nv.loadMeshes([{ url: url(mesh) }])
+    nv.isThumbnailVisible = false
+    await until(() => nv.volumes.length === 2 && nv.meshes.length === 1)
+    expect(nv.volumes.map((v) => v.name)).toEqual(names)
+    // An unreadable volume does not take the meshes with it.
+    await nv.removeAllMeshes()
+    nv.isThumbnailVisible = true
+    await nv.loadFiles([unreadable, await file(mesh)])
+    nv.isThumbnailVisible = false
+    await until(() => nv.meshes.length === 1)
   } finally {
     server.stop(true)
   }

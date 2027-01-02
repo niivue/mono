@@ -186,7 +186,7 @@ A few rules:
 
 When someone drops files on the viewer, `loadDroppedFiles` loads them with
 the same replace-or-add rule the app uses. Turn off NiiVue's own drag and
-drop first: it replaces the scene for each file and ignores modifier keys.
+drop first: it replaces only the kinds dropped (volumes, meshes) and ignores modifier keys.
 NiiVue still accepts the drop on its canvas, so the browser does not open
 the file itself. This example adds to the scene while Cmd or Ctrl is held,
 as medgfx does:

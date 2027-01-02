@@ -236,7 +236,7 @@ const MESH_XRAY = 0.1
 const nv1 = new NiiVue({
   backend: params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu',
   backgroundColor: background,
-  // Occluded crosshair arms show faintly, as in vox.clip.html with XRay on.
+  // Meshes show faintly through the volume.
   meshXRay: MESH_XRAY,
   sliceType: SLICE_TYPE.RENDER,
   isAntiAlias: true,

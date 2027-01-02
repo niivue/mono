@@ -91,10 +91,11 @@ A double-click moves the crosshair to the surface under the pointer. With
 
 ## Wheel and touch
 
-On a 2D slice, the scroll wheel steps through slices. If either drag mode is
-`pan` or `roiSelection`, the wheel zooms instead, anchored at the crosshair (set
-`wheelZoomAnchor = 'pointer'` to zoom about the pointer). A pinch on a
-touch screen or trackpad zooms the slices in any mode.
+On a 2D slice, the scroll wheel steps through slices. If `primaryDragMode`
+or `secondaryDragMode` is `pan` or `roiSelection`, the wheel zooms instead,
+anchored at the crosshair (set `wheelZoomAnchor = 'pointer'` to zoom about
+the pointer). A pinch on a touch screen or trackpad zooms the slices in any
+mode.
 
 The old package's `setMouseEventConfig` and `setTouchEventConfig` are not
 ported, so you cannot remap buttons or gestures beyond these modes.

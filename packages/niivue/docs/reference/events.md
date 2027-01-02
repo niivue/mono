@@ -80,7 +80,7 @@ ordering: emit after the mutation.
 ### User Interaction
 
 #### `locationChange`
-Fired when the crosshair position changes (user click, keyboard navigation, or programmatic), when a document is loaded or volumes are loaded, added, removed or reordered (so do not load volumes from it unconditionally), and on a slide plane when a landing tile changes the slide samples under the crosshair.
+Fired when the crosshair position changes (user click, keyboard navigation, or programmatic), when a document is loaded or volumes are loaded, added, removed or reordered (so do not load volumes from it unconditionally), when the 4D frame changes, and on a slide plane when a landing tile changes the slide samples under the crosshair.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -89,10 +89,10 @@ Fired when the crosshair position changes (user click, keyboard navigation, or p
 | `vox` | `[number, number, number]` | Rounded voxel indices |
 | `frac` | `[number, number, number]` | Scene fraction [0..1] |
 | `xy` | `[number, number]` | Mouse position on canvas |
-| `axCorSag` | `number` | Slice orientation (0=axial, 1=coronal, 2=sagittal); `SLICE_TYPE.RENDER` for a 3D render depth pick |
+| `axCorSag` | `number` | `SLICE_TYPE.RENDER` for a 3D render depth pick, else `NaN` |
 | `values` | `NiiVueLocationValue[]` | Per-volume data (name, value, label) |
 | `slide` | `NiiVueLocationSlide?` | On a slide plane, when the crosshair projected onto it is on the slide: `{id, name, x, y, samples}`, base-level pixel and one `NVSlideSample` per channel from the tile cache (`value` null when missing). Re-emitted when a landing tile changes the samples |
-| `string` | `string` | Human-readable location with values |
+| `string` | `string` | Human-readable location with values; empty when the scene is |
 
 ```js
 nv.addEventListener('locationChange', (e) => {
@@ -123,7 +123,7 @@ Fired when any drag interaction completes on a 2D slice.
 |-------|------|-------------|
 | `button` | `number` | Mouse button (0=left, 1=middle, 2=right) |
 | `tileIdx` | `number` | Index of the tile where drag occurred |
-| `axCorSag` | `number` | Slice orientation |
+| `axCorSag` | `number` | Slice orientation (0=axial, 1=coronal, 2=sagittal) |
 | `mmLength` | `number` | Drag distance in mm |
 | `voxStart` | `[number, number, number]` | Start position (voxel, rounded) |
 | `voxEnd` | `[number, number, number]` | End position (voxel, rounded) |

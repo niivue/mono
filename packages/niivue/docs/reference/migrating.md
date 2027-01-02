@@ -200,12 +200,12 @@ the plane by drag, wheel or pinch.
 ## Changes Without an Error
 
 - For a positive binary mask, use `calMin: 0, calMax: 1`, or keep both at 1 and set `colormapType: COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN`. Equal positive limits in the default `MIN_TO_MAX` mode stay transparent; constant images are not inferred to be masks.
-- The classic-document converter preserves crosshairs through the first volume's transform after loading. Re-run conversion for previously converted documents: their unmarked fractions cannot be distinguished from scene fractions.
+- The classic-document converter preserves crosshairs through the first volume's transform after loading (not when that volume has no URL: it is skipped). Re-run conversion for previously converted documents: their unmarked fractions cannot be distinguished from scene fractions.
 - The canvas no longer gets a CSS size: give it one (e.g. `width: 100%; height: 100%`), or it stays at the browser's 300x150. Do so before attaching: on a high-DPI screen an unsized canvas is pinned with an inline size, which a later class cannot override.
 - Colors must be 0 to 1. Larger values (e.g. 0 to 255) used to clamp; now they can wrap to another color.
-- `dragRelease` now fires for a plain left drag too: check `detail.button`.
+- `dragRelease` now fires for a plain left drag or click too: check `detail.button` and `detail.mmLength`.
 - A Shift+left drag no longer pans. A middle drag still does (`middleDragMode`); `DRAG_MODE.crosshairPan` pans with the left button.
-- `meshXRay` is now multiplied by each mesh's own opacity: a mesh at opacity 0.5 needs twice the old value.
+- From before 0.63: `meshXRay` is now multiplied by each mesh's own opacity: a mesh at opacity 0.5 needs twice the old value.
 - Overlays fade faster with depth in the 3D render: `nv1.volumeLayerDepthFade = 0.7` is close to the old look.
 - `createEmptyDrawing()` turns the pen on, and `closeDrawing()` turns it off.
 

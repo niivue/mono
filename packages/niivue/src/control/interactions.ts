@@ -859,8 +859,8 @@ function livewireLayer(ctrl: NiiVue, vol: NVImage): number | null {
       : md.getSliceTexFrac(dim)
   // As nearest sampling picks the texel; beyond the volume (a mosaic slice past
   // the scan) there is no layer to snap to, so the clicks stay unsnapped.
-  // The far face (frac 1) samples the last layer, as the texture clamps.
-  return frac >= 0 && frac <= 1 ? Math.min(Math.floor(frac * n), n - 1) : null
+  const layer = NVTransforms.sampledVoxel(frac, n)
+  return layer >= 0 && layer < n ? layer : null
 }
 
 // The live-wire grid for this contour, rebuilt if another 4D frame now shows

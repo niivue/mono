@@ -120,7 +120,7 @@ viewer.addEventListener('niivue-error', (event) => {
 })
 ```
 
-`location-change` fires when the crosshair moves. Its `detail` holds the
+`location-change` fires when the crosshair moves or the volumes change. Its `detail` holds the
 position in millimeters and voxels, each image's value there, and a
 ready-made text readout in `string`. [Events](/reference/events/) lists
 every field. The events bubble, so a listener on a parent element hears

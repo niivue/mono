@@ -1255,8 +1255,6 @@ async function main() {
     sliceType: VIEWS[els.view.value] ?? SLICE_TYPE.RENDER,
     maxTextureDimension3D: 256,
     maxChunkResidencyBytes: DEFAULT_RESIDENCY_BYTES,
-    // Faint crosshair arms through the volume, as mesh x-ray draws them.
-    meshXRay: 0.25,
     // Drag modes act on slice views only (a render drag rotates): a left drag
     // moves the crosshair, a right drag pans.
     primaryDragMode: DRAG_MODE.crosshair,

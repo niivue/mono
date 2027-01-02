@@ -19,10 +19,14 @@ export function setCanvasPixels(
   height: number,
 ): void {
   if (canvas.width === width && canvas.height === height) return
-  const css = getComputedStyle(canvas) // live
-  const before = { width: css.width, height: css.height }
+  const css = globalThis.getComputedStyle?.(canvas) // live; none in a worker
+  // Hidden or detached with an auto side: nothing to measure until it is shown.
+  if (css && Number.isNaN(parseFloat(css.width) + parseFloat(css.height)))
+    return
+  const before = { width: css?.width, height: css?.height }
   canvas.width = width
   canvas.height = height
+  if (!css) return
   // Under a pixel is rounding: an aspect-ratio height follows whole pixels.
   for (const side of ['width', 'height'] as const)
     if (Math.abs(parseFloat(css[side]) - parseFloat(before[side])) >= 1)

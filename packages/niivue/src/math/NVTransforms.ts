@@ -1582,6 +1582,16 @@ function computeObliqueAngle(mtx44: mat4): number {
   return oblique_angle
 }
 
+/** The voxel nearest sampling reads along an axis of `dim` voxels; outside the
+ * volume, one outside 0 to dim - 1. The product is float32, as on the GPU: in
+ * double, 0.7 (f32) * 10 is below 7. A face reads its edge voxel, with the 0.01
+ * voxel of slack the slice shaders draw. */
+export function sampledVoxel(texFrac: number, dim: number): number {
+  const vox = Math.fround(texFrac * dim)
+  if (vox < -0.01 || vox > dim + 0.01) return Math.floor(vox)
+  return Math.max(0, Math.min(dim - 1, Math.floor(vox)))
+}
+
 /**
  * World mm as a RAS voxel, `frac` unrounded. Rounded, it is the voxel the
  * renderer samples, by the same float32 steps: floor(texture fraction * dim).
@@ -1603,9 +1613,9 @@ export function mm2vox(
     const tex = vec4.fromValues(mm[0], mm[1], mm[2], 1)
     vec4.transformMat4(tex, tex, mm2tex)
     return new Float32Array([
-      Math.floor(tex[0] * dimsRAS[1]),
-      Math.floor(tex[1] * dimsRAS[2]),
-      Math.floor(tex[2] * dimsRAS[3]),
+      sampledVoxel(tex[0], dimsRAS[1]),
+      sampledVoxel(tex[1], dimsRAS[2]),
+      sampledVoxel(tex[2], dimsRAS[3]),
     ])
   }
   const sform = mat4.clone(nvImage.matRAS)

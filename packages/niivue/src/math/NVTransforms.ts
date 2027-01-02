@@ -1582,6 +1582,22 @@ function computeObliqueAngle(mtx44: mat4): number {
   return oblique_angle
 }
 
+/** The voxel nearest sampling reads along an axis of `dim` voxels; outside the
+ * volume, one outside 0 to dim - 1. The product is float32, as on the GPU: in
+ * double, 0.7 (f32) * 10 is below 7. A face reads its edge voxel, with the 0.01
+ * voxel of slack the slice shaders draw. */
+export function sampledVoxel(texFrac: number, dim: number): number {
+  const vox = Math.fround(texFrac * dim)
+  if (vox < -0.01 || vox > dim + 0.01) return Math.floor(vox)
+  return Math.max(0, Math.min(dim - 1, Math.floor(vox)))
+}
+
+/**
+ * World mm as a RAS voxel, `frac` unrounded. Rounded, it is the voxel the
+ * renderer samples, by the same float32 steps: floor(texture fraction * dim).
+ * Rounding the unrounded voxel instead can give the neighbour for a point
+ * between two slices, where the default crosshair is on an even dim.
+ */
 export function mm2vox(
   nvImage: NVImage,
   mm: ArrayLike<number>,
@@ -1589,6 +1605,18 @@ export function mm2vox(
 ): vec3 | Float32Array {
   if (!nvImage.matRAS) {
     throw new Error('matRAS undefined')
+  }
+  const { frac2mm, dimsRAS } = nvImage
+  const mm2tex =
+    !frac && frac2mm && dimsRAS && mat4.invert(mat4.create(), frac2mm as mat4)
+  if (mm2tex && dimsRAS) {
+    const tex = vec4.fromValues(mm[0], mm[1], mm[2], 1)
+    vec4.transformMat4(tex, tex, mm2tex)
+    return new Float32Array([
+      sampledVoxel(tex[0], dimsRAS[1]),
+      sampledVoxel(tex[1], dimsRAS[2]),
+      sampledVoxel(tex[2], dimsRAS[3]),
+    ])
   }
   const sform = mat4.clone(nvImage.matRAS)
   const out = mat4.clone(sform)

@@ -1572,7 +1572,6 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
   const { canvasWH, extentsMin, extentsMax } = config
   const sliceType = config.sliceType
   const orientation = orientationOf(config)
-  const isEqual = config.isMultiplanarEqualSize ?? false
   const mosaic = config.sliceMosaicString ?? ''
   const heroFraction = config.heroImageFraction ?? 0
 
@@ -1596,16 +1595,9 @@ function layoutTiles(config: SliceLayoutConfig): SliceTile[] {
     ]
   }
 
-  const range = vec3.create()
-  vec3.sub(range, extentsMax, extentsMin)
-  const maxDim = Math.max(range[0], range[1], range[2])
-
-  const screens = isEqual
-    ? buildEqualScreens(extentsMin, extentsMax, orientation, maxDim)
-    : buildScreens(extentsMin, extentsMax, orientation)
-
-  // Single slice
+  // Single slice: no other tile to match, so isMultiplanarEqualSize is ignored
   if (sliceType !== NVConstants.SLICE_TYPE.MULTIPLANAR) {
+    const screens = buildScreens(extentsMin, extentsMax, orientation)
     const idx = sliceType // AXIAL=0, CORONAL=1, SAGITTAL=2
     const fovMM = screens[idx].screen?.fovMM
     if (!fovMM) {
@@ -1731,12 +1723,11 @@ export function snapToShownSlice(
       ? model.getSliceTexFracAtMM(axis, tile.sliceMM)
       : model.getSliceTexFrac(axis)
   const dim = vol.dimsRAS[axis + 1]
-  const slice = frac * dim
-  // A mosaic tile can show a plane outside the volume: nothing to snap to. The
-  // slack (voxels, so tight on 50000 slices) keeps a crosshair on a face snapped.
-  if (slice < -0.01 || slice > dim + 0.01) return [mm[0], mm[1], mm[2]]
+  const slice = NVTransforms.sampledVoxel(frac, dim)
+  // A mosaic tile can show a plane outside the volume: nothing to snap to.
+  if (slice < 0 || slice >= dim) return [mm[0], mm[1], mm[2]]
   const vox = NVTransforms.mm2vox(vol, mm, true)
-  vox[axis] = Math.max(0, Math.min(dim - 1, Math.floor(slice)))
+  vox[axis] = slice
   const s = NVTransforms.vox2mm(null, [...vox], vol.matRAS)
   return [s[0], s[1], s[2]]
 }

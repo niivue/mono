@@ -1,5 +1,5 @@
 import type { UIKitFontMetrics } from '@niivue/uikit'
-import { vec2, type vec3, vec4 } from 'gl-matrix'
+import { vec2, vec3, vec4 } from 'gl-matrix'
 import * as Annotation from '@/annotation'
 import { annotationsToSVG } from '@/annotation/annotationSvg'
 import { annotationDelta } from '@/annotation/delta'
@@ -3050,6 +3050,13 @@ export default class NiiVue extends EventTarget {
     this._set('interaction', 'secondaryDragMode', v, 'none')
   }
 
+  get middleDragMode(): number {
+    return this.model.interaction.middleDragMode
+  }
+  set middleDragMode(v: number) {
+    this._set('interaction', 'middleDragMode', v, 'none')
+  }
+
   get isSnapToVoxelCenters(): boolean {
     return this.model.interaction.isSnapToVoxelCenters
   }
@@ -3960,6 +3967,13 @@ export default class NiiVue extends EventTarget {
     await this._updateGL('changed')
   }
 
+  /** _updateGLChanged after the set of volumes changed, which reads
+   * differently at the same crosshair. */
+  private async _updateVolumeSet(): Promise<void> {
+    await this._updateGLChanged()
+    if (!this._destroyed) this._emitLocation(NaN, true)
+  }
+
   /**
    * Rebuild GPU resources after a mesh setter: upload new or edited meshes,
    * free removed ones and rebuild the colorbars (mesh layers and connectomes
@@ -4628,7 +4642,7 @@ export default class NiiVue extends EventTarget {
     if (pending && !pending.members.includes(added)) pending.members.push(added)
     this.emit('volumeLoaded', { volume: added })
     this._syncAutoMrsi([added])
-    await this._updateGLChanged()
+    await this._updateVolumeSet()
     return added
   }
 
@@ -4696,7 +4710,7 @@ export default class NiiVue extends EventTarget {
       this.emit('volumeLoaded', { volume: vol })
     }
     this._syncAutoMrsi(loaded)
-    await this._updateGLChanged()
+    await this._updateVolumeSet()
     // New bind groups are live; the old GPU textures are no longer referenced.
     for (const vol of previous) {
       this.model._releaseGPU(vol as unknown as Record<string, unknown>)
@@ -5396,7 +5410,7 @@ export default class NiiVue extends EventTarget {
 
   async removeAllVolumes(): Promise<void> {
     this._clearVolumes()
-    await this._updateGLChanged()
+    await this._updateVolumeSet()
   }
 
   /** removeAllVolumes without the GPU update; synchronous. */
@@ -5435,7 +5449,7 @@ export default class NiiVue extends EventTarget {
     // longer holds it.
     this.emit('volumeRemoved', { volume, index: volumeIndex })
     this._syncAutoMrsi([])
-    await this._updateGLChanged()
+    await this._updateVolumeSet()
   }
 
   async removeAllMeshes(): Promise<void> {
@@ -5491,7 +5505,7 @@ export default class NiiVue extends EventTarget {
     // A new background changes the geometry a half-drawn shape used (#470).
     if (this.model.volumes[0] !== background) this._abandonForNewScene()
     this.emit('volumeOrderChanged', { volumes: this.model.volumes })
-    await this._updateGLChanged()
+    await this._updateVolumeSet()
   }
 
   /**
@@ -7124,11 +7138,16 @@ export default class NiiVue extends EventTarget {
   }
 
   createOnLocationChange(axCorSag = NaN): void {
+    this._emitLocation(axCorSag)
+  }
+
+  /** `always` reports an empty scene too, so a readout can clear. */
+  private _emitLocation(axCorSag: number, always = false): void {
     const slide = this.slideSampleAt()
     // A readout that just went away still emits, so listeners can clear it.
     const hadSlide = this._slideLocationSamples !== null
     this._slideLocationSamples = slide?.samples ?? null
-    const msg = buildLocationMessage(this, axCorSag, slide, hadSlide)
+    const msg = buildLocationMessage(this, axCorSag, slide, hadSlide || always)
     if (msg) this.emit('locationChange', msg)
     // Refresh the signal readout so the status bar reflects the new voxel value
     // when the crosshair moves or the 4D frame changes (no-op without signals).
@@ -9621,6 +9640,13 @@ export default class NiiVue extends EventTarget {
     return true
   }
 
+  /**
+   * Stop the viewer and free its GPU resources. The canvas stays yours and can
+   * be attached again, so its WebGL2 context lives until the canvas is garbage
+   * collected. Browsers allow about 16: a page that discards many canvases can
+   * then free each with
+   * `canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()`.
+   */
   destroy(): void {
     this._supersedeScene()
     this.cancelDrawingLoad()
@@ -10771,6 +10797,14 @@ export default class NiiVue extends EventTarget {
       }
     }
     if (load.signal.aborted) return
+    if (doc.legacyCrosshairPos && back?.frac2mm) {
+      this.crosshairPos = this.model.mm2scene(
+        vec3.transformMat4(vec3.create(), doc.legacyCrosshairPos, back.frac2mm),
+      )
+    } else {
+      this._emitLocation(NaN, true)
+    }
+    if (load.signal.aborted) return // a listener loaded something else
     errors.sort(compareDocumentLoadErrors)
     this.emit('documentLoaded', { errors })
   }

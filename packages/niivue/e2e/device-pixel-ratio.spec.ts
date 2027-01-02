@@ -1,5 +1,8 @@
 import { expect } from '@playwright/test'
+import { webgpuUse } from './launchOptions'
 import { test } from './sharedPage'
+
+test.use(webgpuUse)
 
 // #461: changing the device pixel ratio (or the canvas size) resized the view
 // but kept instance tiles sized for the old canvas. #200:
@@ -161,3 +164,21 @@ test.describe('on a 2x screen', () => {
     expect(r.hits).toEqual([3, 3])
   })
 })
+
+for (const backend of ['webgl2', 'webgpu']) {
+  test(`a canvas without a CSS size keeps its size (${backend})`, async ({
+    page,
+  }) => {
+    const r = await page.evaluate(async (backend) => {
+      const { default: NiiVue } = await import('/src/index.ts')
+      const canvas = document.createElement('canvas')
+      document.body.appendChild(canvas)
+      const nv = new NiiVue({ backend, devicePixelRatio: 2 })
+      await nv.attachToCanvas(canvas)
+      for (let i = 0; i < 8; i++)
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+      return [canvas.clientWidth, canvas.clientHeight, canvas.width]
+    }, backend)
+    expect(r).toEqual([300, 150, 600])
+  })
+}

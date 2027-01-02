@@ -46,7 +46,6 @@ const nv1 = new NiiVue({
   // The tissue fractions sum to 1, so their opacities must add: with the
   // default MAX a voxel split 50/50 between GM and WM is only 50% opaque.
   volumeOverlayAlphaBlend: OVERLAY_ALPHA_BLEND.ADDITIVE,
-  meshXRay: 0.1,
   showRender: SHOW_RENDER.ALWAYS,
   matcaps: { Shiny: shiny },
 })
@@ -122,9 +121,6 @@ document.getElementById('colorBlend').onchange = (e) => {
 }
 document.getElementById('nearestCheck').onchange = (e) => {
   nv1.volumeIsNearestInterpolation = e.target.checked
-}
-document.getElementById('xrayCheck').onclick = function () {
-  nv1.meshXRay = +this.checked * 0.1
 }
 document.getElementById('colorBtn').oninput = (e) => {
   const hex = e.target.value

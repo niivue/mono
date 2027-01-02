@@ -80,7 +80,7 @@ Use **methods** for:
 NiiVue extends `EventTarget`. Use `addEventListener`/`removeEventListener` for all notifications:
 
 ```js
-nv1.addEventListener('locationChange', (e) => { ... })  // crosshair moved
+nv1.addEventListener('locationChange', (e) => { ... })  // crosshair moved or volumes changed
 nv1.addEventListener('volumeLoaded', (e) => { ... })    // volume finished loading
 nv1.addEventListener('clipPlaneChange', (e) => { ... }) // clip plane adjusted
 ```

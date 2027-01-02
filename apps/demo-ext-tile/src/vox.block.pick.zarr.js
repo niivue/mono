@@ -515,7 +515,6 @@ async function pickAt(clientX, clientY) {
     const crop = cropSource(base, hit.voxelOrigin, hit.voxelDims)
     // The crop pyramid exists; the rest of the wait is brick fetches.
     badge2.setPhase('')
-    picked.crop = crop
     cv2?.dispose()
     cv2 = null
     nv2.removeAllVolumes()
@@ -551,6 +550,7 @@ async function pickAt(clientX, clientY) {
             (v, k) => v - applyMat(cropMat, [0, 0, 0])[k],
           )
         : [0, 0, 0]
+    picked.crop = crop // with its offset: listeners read both
     // Open the brick pane on the voxel that was clicked, expressed in the crop's
     // own mm. When linked, move the parent there too, so both panes start on the
     // same point of the heart.

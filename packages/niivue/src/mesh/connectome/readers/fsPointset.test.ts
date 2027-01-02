@@ -24,8 +24,10 @@ test('a pointset reads as named nodes with no edges', async () => {
 })
 
 test('a JCON saved as .json still reads; other JSON is refused', async () => {
-  const jcon = { nodes: [{ name: 'a', x: 1, y: 2, z: 3 }], edges: [] }
-  expect((await read(bytes(jcon))).data.nodes[0].name).toBe('a')
+  const jcon = { nodes: [{ name: 'a', x: 1, y: 2, z: 3 }] }
+  const { data } = await read(bytes(jcon))
+  expect(data.nodes[0].name).toBe('a')
+  expect(data.edges).toEqual([])
   await expect(read(bytes({ EchoTime: 0.03 }))).rejects.toThrow(
     'neither a FreeSurfer pointset',
   )

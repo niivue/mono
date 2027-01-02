@@ -769,6 +769,10 @@ export function invertLut(lut: Uint8ClampedArray): Uint8ClampedArray {
   return out
 }
 
+/**
+ * A colormap as 256 RGBA entries (1024 bytes), a new array each call. Entry 0
+ * is normally transparent. An unknown name warns and gives Gray.
+ */
 export function lutrgba8(lutName?: string, invert = false): Uint8ClampedArray {
   const lut = buildLutRgba8(lutName)
   return invert ? invertLut(lut) : lut

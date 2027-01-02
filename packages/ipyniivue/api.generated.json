@@ -1062,6 +1062,17 @@
       "doc": null
     },
     {
+      "jsName": "middleDragMode",
+      "pyName": "middle_drag_mode",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": null
+    },
+    {
       "jsName": "mosaicString",
       "pyName": "mosaic_string",
       "tsType": "string",
@@ -2663,7 +2674,7 @@
       "returnsValue": false,
       "params": [],
       "returns": "void",
-      "doc": null,
+      "doc": "Stop the viewer and free its GPU resources. The canvas stays yours and can\nbe attached again, so its WebGL2 context lives until the canvas is garbage\ncollected. Browsers allow about 16: a page that discards many canvases can\nthen free each with\n`canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()`.",
       "returnsDoc": null
     },
     {

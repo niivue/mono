@@ -722,6 +722,8 @@ async function ensureNiivue(): Promise<void> {
   // fetches; the actual fetch fires from the canvas click handler so the
   // user has explicit intent (not every locationChange should re-fetch).
   nv.addEventListener('locationChange', (evt: Event) => {
+    // A reload fires this too, while the level's shape is still the old one.
+    if (reloading) return
     const detail = (evt as CustomEvent<{ vox?: number[] }>).detail
     const vox = detail?.vox
     if (Array.isArray(vox) && vox.length >= 3) {

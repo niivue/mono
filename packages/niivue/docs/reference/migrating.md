@@ -34,7 +34,7 @@ Complete mapping from old property names/locations to new API.
 |----------------------|----------------------|-------------------|
 | `azimuth` | `azimuth` | `nv1.azimuth` |
 | `elevation` | `elevation` | `nv1.elevation` |
-| `crosshairPos` | `crosshairPos` | `nv1.crosshairPos` |
+| `crosshairPos` | `crosshairPos` | **Units changed.** `nv1.crosshairPos` is a fraction of the whole scene (the box around every volume and mesh), not of the first volume. Use `nv1.setCrosshairPos(mm)` / `nv1.getCrosshairPos()`, or `nv1.crosshairPos = nv1.vox2frac(vox)` for a voxel of the first volume |
 | `pan2Dxyzmm` | `pan2Dxyzmm` | `nv1.pan2Dxyzmm` |
 | `volScaleMultiplier` | `scaleMultiplier` | `nv1.scaleMultiplier` |
 | `gamma` | `gamma` | `nv1.gamma` |
@@ -72,8 +72,8 @@ Complete mapping from old property names/locations to new API.
 | `fontSizeScaling` | `ui.fontScale` | `nv1.fontScale` |
 | `fontMinPx` | `ui.fontMinSize` | `nv1.fontMinSize` |
 | `selectionBoxColor` | `ui.selectionBoxColor` | `nv1.selectionBoxColor` |
-| `measureLineColor` | `ui.measureLineColor` | `nv1.measureLineColor` |
-| `measureTextColor` | `ui.measureTextColor` | `nv1.measureTextColor` |
+| `measureLineColor` | `ui.measureLineColor` | `nv1.measureLineColor`, for slide panes only: on slices a measurement takes `nv1.annotationStyle.strokeColor` |
+| `measureTextColor` | `ui.measureTextColor` | `nv1.measureTextColor`, for slide panes only, likewise |
 | `rulerWidth` | `ui.rulerWidth` | `nv1.rulerWidth` |
 | `graph` | `ui.graph` | `nv1.graphNormalizeValues` / `nv1.graphIsRangeCalMinMax` |
 | `isClipPlanesCutaway` | `scene.isClipPlaneCutaway` | `nv1.isClipPlaneCutaway` |
@@ -188,7 +188,26 @@ the plane by drag, wheel or pinch.
 |------------|-----------|
 | `setDefaults(opts, resetBriCon)` | `await nv1.resetSettings()`, then set any options: every setting to its built-in default, and each volume windowed to its robust range |
 | `saveScene(filename)` (a PNG screenshot) | `nv1.saveBitmap(filename)`; scene documents are `saveDocument` |
+| `setOpacity(i, v)` | `await nv1.setVolume(i, { opacity: v })` |
+| `getVolumeIndexByID(id)` | `nv1.volumes.findIndex((v) => v.id === id)` |
+| `frac2mm(nv1.scene.crosshairPos)` | `nv1.getCrosshairPos()` |
+| `frac2vox(nv1.scene.crosshairPos)` | `nv1.mm2vox(nv1.getCrosshairPos())`, which is not rounded, or `vox` of a `locationChange` event |
+| `colormap(name, isInvert)` (256 RGBA entries) | `lutrgba8(name, isInvert)`, exported by the package. Inverting no longer changes alpha |
+| `NVImage.loadFromFile({ file })`, then `addVolume` | `await nv1.addVolume({ url: file })` |
+| `volume.img2RAS()` | `getImageDataRAS(volume)`, exported by the package: the first frame as a `Float32Array`, or null without image data |
 | `nv1.document.customData = s` | `nv1.customData = v`: any JSON value, saved and restored with documents |
+
+## Changes Without an Error
+
+- For a positive binary mask, use `calMin: 0, calMax: 1`, or keep both at 1 and set `colormapType: COLORMAP_TYPE.ZERO_TO_MAX_TRANSPARENT_BELOW_MIN`. Equal positive limits in the default `MIN_TO_MAX` mode stay transparent; constant images are not inferred to be masks.
+- The classic-document converter preserves crosshairs through the first volume's transform after loading (not when that volume has no URL: it is skipped). Re-run conversion for previously converted documents: their unmarked fractions cannot be distinguished from scene fractions.
+- The canvas no longer gets a CSS size: give it one (e.g. `width: 100%; height: 100%`), or it stays at the browser's 300x150. Do so before attaching: on a high-DPI screen an unsized canvas is pinned with an inline size, which a later class cannot override.
+- Colors must be 0 to 1. Larger values (e.g. 0 to 255) used to clamp; now they can wrap to another color.
+- `dragRelease` now fires for a plain left drag or click too: check `detail.button` and `detail.mmLength`.
+- A Shift+left drag no longer pans. A middle drag still does (`middleDragMode`); `DRAG_MODE.crosshairPan` pans with the left button.
+- From before 0.63: `meshXRay` is now multiplied by each mesh's own opacity: a mesh at opacity 0.5 needs twice the old value.
+- Overlays fade faster with depth in the 3D render: `nv1.volumeLayerDepthFade = 0.7` is close to the old look.
+- `createEmptyDrawing()` turns the pen on, and `closeDrawing()` turns it off.
 
 ## Annotation Options
 

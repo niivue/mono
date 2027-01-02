@@ -22,8 +22,8 @@ nv.on("locationChange", show_location)
 display(where)
 ```
 
-`locationChange` fires when the crosshair moves. Its `detail` is a
-dictionary with the position in millimeters (`mm`) and in voxels (`vox`),
+`locationChange` fires when the crosshair moves or the images change. Its
+`detail` is a dictionary with the position in millimeters (`mm`) and in voxels (`vox`),
 the value of each image at that point (`values`), and all of it as one line
 of text (`string`).
 

@@ -172,3 +172,22 @@ test('a mesh load after a document swapped in keeps its streamed volume coming',
     nv.destroy()
   }
 })
+
+test('a document replaced by a location listener does not report completion', async () => {
+  const saved = (azimuth: number) =>
+    documentFile(new NiiVue({ azimuth }).serializeDocument())
+  const nv = new NiiVue()
+  const completed: number[] = []
+  nv.addEventListener('documentLoaded', () => completed.push(nv.azimuth))
+  let replacing: Promise<void> | undefined
+  nv.addEventListener(
+    'locationChange',
+    () => {
+      replacing = nv.loadDocument(saved(300))
+    },
+    { once: true },
+  )
+  await nv.loadDocument(saved(200))
+  await replacing
+  expect(completed).toEqual([300])
+})

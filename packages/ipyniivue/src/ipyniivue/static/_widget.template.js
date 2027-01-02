@@ -110,6 +110,7 @@ const PROPS_RW = [
   ["meshCrosscutWidth", "mesh_crosscut_width"],
   ["meshThicknessOn2D", "mesh_thickness_on_2d"],
   ["meshXRay", "mesh_x_ray"],
+  ["middleDragMode", "middle_drag_mode"],
   ["mosaicString", "mosaic_string"],
   ["multiplanarType", "multiplanar_type"],
   ["orientationTextPosition", "orientation_text_position"],

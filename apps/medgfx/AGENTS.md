@@ -263,7 +263,7 @@ The inspector surfaces differently by form factor:
 | JS → Swift | `emit` | `volumesChange` | `[{ name, colormap, colormapStops, calMin, calMax, globalMin, globalMax, opacity, dims, pixDims }]` | Volume list after any load, update, or removal; mirrored in `NiiVueModel.volumes` |
 | JS → Swift | `emit` | `meshesChange` | `[{ name }]` | Mesh list after any load or removal; mirrored in `NiiVueModel.meshes` |
 | JS → Swift | `emit` | `signalsChange` | `{ count }` | Signal count after any load or removal; mirrored in `NiiVueModel.hasSignal` |
-| JS → Swift | `emit` | `locationChange` | `{ mm, voxel, values: [{ name, value }], string }` | NiiVue crosshair moved |
+| JS → Swift | `emit` | `locationChange` | `{ mm, voxel, values: [{ name, value }], string }` | NiiVue crosshair moved or volumes changed |
 
 The bridge itself doesn't hardcode any names — `niivue-controller.ts` is the canonical JS registration site and `NiiVueModel.swift` is the canonical Swift registration site. For property-sync work, prefer the prop-bridge path (one line in `prop-allowlist.ts` + one line in `NiiVueModel.swift`) over a new bespoke method.
 
@@ -345,11 +345,11 @@ a synchronized group, so anything inside it is compiled into the appex.
   back to the MZ3 reader when neither is known — so without a usable `name` a
   fully-escaped route makes `.mz3` work by accident while every other mesh
   format fails.
-- **`attachToCanvas` replaces the canvas element**, so `quicklook.ts` resolves
+- **`attachToCanvas` can replace the canvas element**, so `quicklook.ts` resolves
   it by `id` at every use. Do not add a `ResizeObserver`; NiiVue installs its
   own and owns `devicePixelRatio`.
-- **Crosshair and `meshXRay` are off on the mesh branch only.** Both are right
-  for a volume and wrong for geometry: the crosshair marks a slice position that
+- **The mesh branch turns off the crosshair and `meshXRay`.** Both are wrong
+  for geometry: the crosshair marks a slice position that
   does not exist and shows as red stubs through the surface, and `meshXRay`
   redraws the mesh over itself with depth testing disabled, washing out surfaces
   and desaturating tract colour.

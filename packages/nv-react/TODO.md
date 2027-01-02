@@ -40,7 +40,7 @@ FreeSurfer surfaces) but none of that is exposed.
 
 ## 4. Crosshair Position Control (Controlled Component Pattern)
 
-`locationChange` fires when the user moves the crosshair, but there is no way
+`locationChange` fires when the crosshair moves or the volumes change, but there is no way
 to set it programmatically.
 
 - [ ] Controller method: `setCrosshairPosition(viewerIndex, { x, y, z })`

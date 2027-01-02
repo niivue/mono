@@ -329,8 +329,7 @@ async function renderMesh(
       // Render-only: no slice tiles, so no custom layout either.
       instance.customLayout = null
       instance.sliceType = SLICE_TYPE.RENDER
-      // Both of these earn their place on a *volume* preview and are clutter on a
-      // geometry one. The crosshair marks a slice position that does not exist
+      // Both are clutter on a geometry preview. The crosshair marks a slice position that does not exist
       // here, and shows up as red stubs poking out of the surface; `meshXRay` gates
       // a depth-disabled pass that, with a mesh loaded, redraws the mesh over
       // itself and washes it out.
@@ -543,9 +542,6 @@ async function main(): Promise<void> {
       // Centred crosshair. This is also NiiVue's default, but the contract
       // names it, and a default is not a guarantee across versions.
       crosshairPos: [0.5, 0.5, 0.5],
-      // Enables the depth-disabled pass that draws the crosshair through a
-      // volume render. Named for meshes; not mesh-only. See the app's bridge.ts.
-      meshXRay: 0.05,
     })
     await nv.attachToCanvas(canvas())
     hideSelection()

@@ -519,8 +519,7 @@ export function startSegEditing(
     if (session.stroked) run(true)
   }
   // A primary scissor drag fills its shape; drawShapeFill's 'update' commits
-  // it. dragRelease carries no button and fires for every drag mode.
-  let button = 0
+  // it. dragRelease fires for every button and drag mode.
   // A dynamic threshold samples where the brush goes (RAS voxel per event).
   const onPointerMove = (e: PointerEvent) => {
     const tool = session.tool ? SEG_TOOLS[session.tool] : undefined
@@ -531,14 +530,13 @@ export function startSegEditing(
     if (!last || last.some((c, a) => c !== v[a])) session.centers.push(v)
   }
   const onPointerDown = (e: PointerEvent) => {
-    button = e.button
     session.centers = []
     onPointerMove(e)
   }
   const onDragRelease = (e: Event) => {
     const shape = session.tool ? SEG_TOOLS[session.tool]?.shape : undefined
     const info = (e as CustomEvent<DragReleaseInfo>).detail
-    if (shape === undefined || button !== 0 || !info?.mmLength) return
+    if (shape === undefined || !info?.mmLength || info.button !== 0) return
     nv.drawIsFillOverwriting = true
     nv.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
   }

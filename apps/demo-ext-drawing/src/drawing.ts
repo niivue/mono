@@ -134,15 +134,13 @@ function applyTool() {
 }
 toolSelect.onchange = applyTool
 
-let button = 0
-viewer.addEventListener('pointerdown', (e) => {
-  button = e.button
+viewer.addEventListener('pointerdown', () => {
   if (nv.drawIsEnabled) revision++
 })
 nv.addEventListener('dragRelease', (e) => {
   const shape = SHAPES[toolSelect.value]
   const info = e.detail
-  if (shape === undefined || button !== 0 || !info.mmLength) return
+  if (shape === undefined || info.button !== 0 || !info.mmLength) return
   nv.drawShapeFill(shape, info.mmStart, info.mmEnd, info.axCorSag)
 })
 

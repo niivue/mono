@@ -311,6 +311,8 @@ export type NVDocumentSlidePlane = {
 export type NVDocumentData = {
   version: number
   created: string
+  /** Classic converter only: first-volume texture fraction, resolved on load. */
+  legacyCrosshairPos?: [number, number, number]
   // Settings groups are SPARSE: a document omits any setting that equals its
   // default (v9+), so every field is optional. On load a specified setting wins;
   // an omitted setting is filled per the caller's fill policy (default: reset to

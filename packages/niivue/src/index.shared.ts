@@ -9,6 +9,7 @@ export {
   addColormap,
   type ColormapKind,
   lookupColorMap,
+  lutrgba8,
   makeLabelLut,
 } from './cmap/NVCmaps'
 export { readCifti, type Cifti } from './cifti'

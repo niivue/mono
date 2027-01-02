@@ -387,6 +387,12 @@ export const SETTINGS: readonly Setting[] = [
     'What a secondary-button drag does; the same choices as primaryDragMode.',
     { values: DRAG_MODES },
   ),
+  setting(
+    'middleDragMode',
+    'enum',
+    'What a middle-button drag does on a 2D slice; the same choices as primaryDragMode.',
+    { values: DRAG_MODES },
+  ),
 
   // Graph
   bool(

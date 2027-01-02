@@ -199,7 +199,13 @@ export function convertLegacyDocument(
   const sd = legacy.sceneData ?? {}
   if (typeof sd.azimuth === 'number') scene.azimuth = sd.azimuth
   if (typeof sd.elevation === 'number') scene.elevation = sd.elevation
-  if (Array.isArray(sd.crosshairPos)) scene.crosshairPos = sd.crosshairPos
+  // Saved from a Float32Array, so usually {0, 1, 2} rather than an array.
+  const saved = Object.values(sd.crosshairPos ?? {})
+  const crosshair = (
+    saved.length === 3 && saved.every(Number.isFinite) ? saved : [0.5, 0.5, 0.5]
+  ) as [number, number, number]
+  const base = legacy.imageOptionsArray?.[0]
+  if (!base) scene.crosshairPos = crosshair
   if (typeof sd.volScaleMultiplier === 'number') {
     scene.scaleMultiplier = sd.volScaleMultiplier
   }
@@ -313,6 +319,7 @@ export function convertLegacyDocument(
     volumes,
     meshes,
   }
+  if (base?.url) doc.legacyCrosshairPos = crosshair
   if (legacy.customData !== undefined && legacy.customData !== '') {
     doc.customData = legacy.customData
   }

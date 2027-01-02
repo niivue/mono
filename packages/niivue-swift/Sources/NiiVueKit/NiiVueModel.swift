@@ -122,7 +122,7 @@ public final class NiiVueModel {
     }
 
     /// The value `meshXRay` takes when enabled. Deliberately faint: enough to
-    /// locate the crosshair through a volume render, not enough to read as an
+    /// locate a mesh through a volume render, not enough to read as an
     /// artefact. The host web app's constructor uses the same number.
     public static let meshXRayOnValue = 0.05
 

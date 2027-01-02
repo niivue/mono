@@ -1,3 +1,13 @@
+## 1.0.0-rc.379 (2027-01-02)
+
+### Features
+
+- **niivue:** volumeLayerDepthFade sets how much depth hides overlays in the 3D render ([#1121](https://github.com/niivue/mono/pull/1121))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.378 (2027-01-01)
 
 ### Features

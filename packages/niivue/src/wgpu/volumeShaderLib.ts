@@ -108,7 +108,8 @@ struct Params {
     // halo. The fragment shader then clips ray marching back to the chunk's
     // owned data sub-cube and remaps samples into [dataOrigin, dataOrigin+dataSize],
     // letting trilinear sampling pull from halo voxels without double-counting them.
-    // Four trailing .w lanes below are not padding: chunkSubOrigin.w,
+    // The trailing .w lanes below are not padding: volumeTexDimsFull.w carries
+    // layerDepthFade (see gl/renderShader.ts), chunkSubOrigin.w,
     // chunkSubSize.w and dataOriginTexFrac.w carry the crosshair planes for
     // RENDER_MODE_SLICES (see sliceFrac()), and dataSizeTexFrac.w carries
     // isAlphaClipDark (see alphaClipDark()).

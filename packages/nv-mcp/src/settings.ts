@@ -616,6 +616,14 @@ export const SETTINGS: readonly Setting[] = [
     },
   ),
   num(
+    'volumeLayerDepthFade',
+    'How strongly depth hides overlays, atlases and the drawing in the render, 0 to 1; lower it to see buried activation.',
+    {
+      min: 0,
+      max: 1,
+    },
+  ),
+  num(
     'volumeOutlineWidth',
     'The width, in overlay voxels, of the outline around overlay clusters on 2D slices; 0 is off.',
     {

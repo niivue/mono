@@ -899,6 +899,8 @@ export class VolumeRenderer extends VolumeRendererBase<
       gl.uniform1f(shader.uniforms.gradientOpacity, this.gradientOpacity)
     if (shader.uniforms.silhouettePower)
       gl.uniform1f(shader.uniforms.silhouettePower, this.silhouette)
+    if (shader.uniforms.layerDepthFade)
+      gl.uniform1f(shader.uniforms.layerDepthFade, this.layerDepthFade)
     if (shader.uniforms.overlayOpacityCorrection)
       gl.uniform1f(
         shader.uniforms.overlayOpacityCorrection,

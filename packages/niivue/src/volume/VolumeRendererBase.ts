@@ -189,6 +189,7 @@ export abstract class VolumeRendererBase<
   opacityCorrection = VOLUME_DEFAULTS.opacityCorrection
   sampleRate = VOLUME_DEFAULTS.sampleRate
   layerGradientMode = VOLUME_DEFAULTS.layerGradientMode
+  layerDepthFade = VOLUME_DEFAULTS.layerDepthFade
   isOverlayOpacityCorrected = VOLUME_DEFAULTS.isOverlayOpacityCorrected
   gradientOpacity = VOLUME_DEFAULTS.gradientOpacity
   silhouette = VOLUME_DEFAULTS.silhouette

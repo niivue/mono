@@ -1563,6 +1563,17 @@
       "doc": null
     },
     {
+      "jsName": "volumeLayerDepthFade",
+      "pyName": "volume_layer_depth_fade",
+      "tsType": "number",
+      "pyTraitlet": {
+        "kind": "Float"
+      },
+      "hasGetter": true,
+      "hasSetter": true,
+      "doc": "How strongly overlays, PAQD atlases and the drawing fade with their depth\nbehind the background's surface in the 3D render, [0, 1]. At 1 (the\ndefault) a layer half the volume deep is hidden; lower it to see buried\nactivation through the brain (0.69 matches NiiVue 0.6x to that depth).\nCOMPOSITE mode only. In a streamed volume it acts within each brick, and\nnot on overlays streamed separately."
+    },
+    {
       "jsName": "volumeLayerGradientMode",
       "pyName": "volume_layer_gradient_mode",
       "tsType": "number",

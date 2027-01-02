@@ -151,6 +151,7 @@ const PROPS_RW = [
   ["volumeIsNearestInterpolation", "volume_is_nearest_interpolation"],
   ["volumeIsOverlayOpacityCorrected", "volume_is_overlay_opacity_corrected"],
   ["volumeIsV1SliceShader", "volume_is_v1_slice_shader"],
+  ["volumeLayerDepthFade", "volume_layer_depth_fade"],
   ["volumeLayerGradientMode", "volume_layer_gradient_mode"],
   ["volumeLodBrightnessCompensation", "volume_lod_brightness_compensation"],
   ["volumeLodOpacityCompensation", "volume_lod_opacity_compensation"],

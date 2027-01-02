@@ -581,7 +581,8 @@ interface NVQueuedFloor {
   write: number
 }
 
-type Deferred<T> = { items: T[]; seq: number } | null
+/** `joined`: the later files of a drop whose first is `items`. */
+type Deferred<T> = { items: T[]; seq: number; joined?: T[] } | null
 
 /** A document volume loaded but not yet in the scene; null when skipped. */
 type PreparedDocumentVolume = {
@@ -4555,9 +4556,43 @@ export default class NiiVue extends EventTarget {
     this._deferredVolumes = null
     this._deferredMeshes = null
     // Replayed under their own tickets: no new claim, no document abort.
-    if (vols) await this._replaceVolumes(vols.items, vols.seq)
-    if (meshes) await this._replaceMeshes(meshes.items, meshes.seq)
+    if (vols?.joined)
+      await this._replayDrop(
+        [...vols.items, ...vols.joined],
+        (v) => this._replaceVolumes([v], vols.seq),
+        async (v) =>
+          vols.seq === this._loadSeq.volumes && this._addVolume(v, vols.seq),
+      )
+    else if (vols)
+      // Logged, so the held meshes still load.
+      await this._replaceVolumes(vols.items, vols.seq).catch((err) =>
+        log.error('Failed to load volumes:', err),
+      )
+    if (meshes?.joined)
+      await this._replayDrop(
+        [...meshes.items, ...meshes.joined],
+        (m) => this._replaceMeshes([m], meshes.seq),
+        async (m) => meshes.seq === this._loadSeq.meshes && this.addMesh(m),
+      )
+    else if (meshes) await this._replaceMeshes(meshes.items, meshes.seq)
     if (!vols && !meshes) this.drawScene()
+  }
+
+  /** As loadFiles: the first file that loads replaces, the rest join it. */
+  private async _replayDrop<T>(
+    items: T[],
+    replace: (item: T) => Promise<unknown>,
+    add: (item: T) => Promise<unknown>,
+  ): Promise<void> {
+    let load = replace
+    for (const item of items) {
+      try {
+        await load(item)
+        load = add
+      } catch (err) {
+        log.error('Failed to load file:', err)
+      }
+    }
   }
 
   get volumes() {
@@ -5271,9 +5306,9 @@ export default class NiiVue extends EventTarget {
    * Load local files as a drag and drop does: an `.nvd` opens as a document,
    * a FreeSurfer pointset `.json` loads as a connectome, and any other `.json`
    * is not loaded itself but applied as the sidecar of the data file sharing
-   * its basename. Each other file is loaded with
-   * {@link addImage} when `add`, else {@link loadImage}. A file that fails is
-   * logged and the rest still load.
+   * its basename. Without `add`, the first volume replaces the scene's volumes
+   * and the first mesh its meshes; the other files join them, in order. A file
+   * that fails is logged and the rest still load.
    * @example
    * await nv1.loadFiles(Array.from(event.dataTransfer.files), { add: true })
    */
@@ -5281,6 +5316,7 @@ export default class NiiVue extends EventTarget {
     files: readonly File[],
     { add = false }: { add?: boolean } = {},
   ): Promise<void> {
+    const batch = new Set<'volumes' | 'meshes'>()
     // Keyed by lowercased name so pairing is case-insensitive; the browser
     // cannot fetch a sibling .json it was not given.
     const sidecars = new Map<string, ReturnType<typeof parseSidecar>>()
@@ -5304,11 +5340,10 @@ export default class NiiVue extends EventTarget {
       if (scene !== this._sceneSeq) return
       try {
         const sidecar = sidecars.get(siblingJsonUrl(lower))
+        if (!add) this._sceneSeq++
         const load = lower.endsWith('.nvd')
           ? this.loadDocument(file)
-          : add
-            ? this.addImage(file, sidecar ? { sidecar } : {})
-            : this.loadImage(file, sidecar ? { sidecar } : {})
+          : this._dispatchImage(file, { sidecar }, !add, batch)
         scene = this._sceneSeq // its own supersede, taken synchronously
         await load
       } catch (err) {
@@ -5328,12 +5363,14 @@ export default class NiiVue extends EventTarget {
    * - Everything else is a volume.
    *
    * `replace` selects load-semantics (replace existing volumes/meshes) vs
-   * add-semantics; signals always append.
+   * add-semantics; signals always append. `batch` holds the kinds a multi-file
+   * load has already replaced, which are added to instead.
    */
   private async _dispatchImage(
     pathOrFile: string | File,
     options: Record<string, unknown>,
     replace: boolean,
+    batch?: Set<'volumes' | 'meshes'>,
   ): Promise<void> {
     const name = options.name as string | undefined
     const asSignal = options.asSignal as boolean | undefined
@@ -5360,7 +5397,16 @@ export default class NiiVue extends EventTarget {
     }
     if (meshExts.includes(ext)) {
       const opts = { url: pathOrFile, ...rest } as MeshFromUrlOptions
-      await (replace ? this.loadMeshes([opts]) : this.addMesh(opts))
+      const isJoining = replace && batch?.has('meshes')
+      const held = this._deferredMeshes
+      if (held && isJoining) {
+        held.joined = [...(held.joined ?? []), opts]
+        return
+      }
+      await (replace && !isJoining
+        ? this.loadMeshes([opts])
+        : this.addMesh(opts))
+      batch?.add('meshes')
       return
     }
     // `limitFrames4D` and `fetchImpl` are volume-only options, so setting one is
@@ -5391,9 +5437,17 @@ export default class NiiVue extends EventTarget {
       }
     }
     const volOpts = { url: pathOrFile, ...rest } as ImageFromUrlOptions
-    await (replace
+    const isJoining = replace && batch?.has('volumes')
+    const held = this._deferredVolumes
+    // A newer load's ticket is higher: this file is not part of it.
+    if (held && isJoining && held.seq < ticket) {
+      held.joined = [...(held.joined ?? []), volOpts]
+      return
+    }
+    await (replace && !isJoining
       ? this._replaceVolumes([volOpts], ticket)
       : this._addVolume(volOpts, ticket))
+    batch?.add('volumes')
   }
 
   async removeMesh(meshIndex: number): Promise<void> {

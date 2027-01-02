@@ -92,6 +92,7 @@ If you do not know whether a file is a volume, a mesh or a signal, call
 `name` when the URL has none.
 
 Drag and drop is on by default. Drop a file on the canvas and NiiVue loads it with `loadImage`, replacing what was shown.
+Drop several together and the first volume replaces the volumes shown, the first mesh the meshes; the rest are added in order.
 A dropped `.nvd` document goes to `loadDocument`, and a `.json` sidecar
 dropped together with its data file is paired with it. Cmd/Ctrl+C over the
 canvas copies the view as a PNG and, in Chromium, as a scene that Cmd/Ctrl+V

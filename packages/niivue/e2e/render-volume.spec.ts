@@ -245,6 +245,18 @@ const SCENES: Scene[] = [
     ],
   },
   {
+    // volumeLayerDepthFade 0: a buried blob shows through the opaque
+    // base, which the default fade dims.
+    name: 'layer-depth-fade',
+    options: { sliceType: RENDER, volumeLayerDepthFade: 0 },
+    setup: async ({ nv, p }) => {
+      await nv.loadVolumes([
+        { url: p.anatomy() },
+        { url: p.stats(), colormap: 'red', calMin: 1, calMax: 4 },
+      ])
+    },
+  },
+  {
     // Two volumes from one file keep their own textures (#346): the texture
     // cache once keyed on the url, so both instances drew the last upload.
     name: 'instances-same-file',

@@ -2399,6 +2399,27 @@ export default class NiiVue extends EventTarget {
     this._set('volume', 'layerGradientMode', v)
   }
 
+  /**
+   * How strongly overlays, PAQD atlases and the drawing fade with their depth
+   * behind the background's surface in the 3D render, [0, 1]. At 1 (the
+   * default) a layer half the volume deep is hidden; lower it to see buried
+   * activation through the brain (0.69 matches NiiVue 0.6x to that depth).
+   * COMPOSITE mode only. In a streamed volume it acts within each brick, and
+   * not on overlays streamed separately.
+   */
+  get volumeLayerDepthFade(): number {
+    return this.model.volume.layerDepthFade
+  }
+  set volumeLayerDepthFade(v: number) {
+    this._setClamped(
+      'volume',
+      'layerDepthFade',
+      v,
+      [0, 1],
+      VOLUME_DEFAULTS.layerDepthFade,
+    )
+  }
+
   /** See VolumeRenderConfig.isOverlayOpacityCorrected. */
   get volumeIsOverlayOpacityCorrected(): boolean {
     return this.model.volume.isOverlayOpacityCorrected

@@ -7,6 +7,7 @@ const checkCutaway = document.getElementById('checkCutaway')
 const clipSelect = document.getElementById('clipSelect')
 const colorBtn = document.getElementById('colorBtn')
 const colorSelect = document.getElementById('colorSelect')
+const depthFadeSlide = document.getElementById('depthFadeSlide')
 const gl1 = document.getElementById('gl1')
 const invertCheck = document.getElementById('invertCheck')
 const outlineSlide = document.getElementById('outlineSlide')
@@ -53,6 +54,9 @@ slideRangeNeg.oninput = () => {
 }
 outlineSlide.oninput = function () {
   nv1.volumeOutlineWidth = 0.25 * this.value
+}
+depthFadeSlide.oninput = function () {
+  nv1.volumeLayerDepthFade = this.value / 100
 }
 invertCheck.onchange = function () {
   // Reverses redyell and winter together, colorbars included.

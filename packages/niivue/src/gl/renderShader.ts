@@ -95,6 +95,10 @@ uniform float silhouettePower;
 // 1.0 applies the background's step-size opacity correction to the overlay
 // pass. Mirrors params.overlayOpacityCorrection in wgpu/volumeShaderLib.ts.
 uniform float overlayOpacityCorrection;
+// How strongly depth behind the background surface fades the overlay, PAQD and
+// drawing layers. Mirrors params.volumeTexDimsFull.w in
+// wgpu/volumeShaderLib.ts.
+uniform float layerDepthFade;
 
 // In-shader layer-gradient constants, used by the overlay and drawing passes
 // (neither has a precomputed gradient texture the way the background does).
@@ -503,7 +507,7 @@ void depthAwareMix(
         mixFactor = 1.0;
     } else if (result.farthest > backNearest) {
         float dx = min((result.farthest - backNearest) / 0.5, 1.0);
-        dx = colAcc.a * pow(dx, depthFactor);
+        dx = layerDepthFade * colAcc.a * pow(dx, depthFactor);
         mixFactor *= 1.0 - dx;
     }
     colAcc = vec4(mix(colAcc.rgb, result.color.rgb, mixFactor), max(colAcc.a, result.color.a));

@@ -481,6 +481,13 @@ for label data and linear otherwise. The 3D render always samples linearly."""
     volume_is_overlay_opacity_corrected = traitlets.Bool(None, allow_none=True).tag(sync=True)
     """See VolumeRenderConfig.isOverlayOpacityCorrected."""
     volume_is_v1_slice_shader = traitlets.Bool(None, allow_none=True).tag(sync=True)
+    volume_layer_depth_fade = traitlets.Float(None, allow_none=True).tag(sync=True)
+    """How strongly overlays, PAQD atlases and the drawing fade with their depth
+behind the background's surface in the 3D render, [0, 1]. At 1 (the
+default) a layer half the volume deep is hidden; lower it to see buried
+activation through the brain (0.69 matches NiiVue 0.6x to that depth).
+COMPOSITE mode only. In a streamed volume it acts within each brick, and
+not on overlays streamed separately."""
     volume_layer_gradient_mode = traitlets.Float(None, allow_none=True).tag(sync=True)
     """Which stencil estimates the in-shader LAYER gradient used to light the
 overlay and drawing ray-march passes from their own normals:

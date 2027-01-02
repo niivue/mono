@@ -451,7 +451,7 @@ fn depthAwareMix(
         mixFactor = 1.0;
     } else if (result.farthest > backNearest) {
         var dx = min((result.farthest - backNearest) / 0.5, 1.0);
-        dx = (*colAcc).a * pow(dx, depthFactor);
+        dx = params.volumeTexDimsFull.w * (*colAcc).a * pow(dx, depthFactor);
         mixFactor *= 1.0 - dx;
     }
     *colAcc = vec4f(mix((*colAcc).rgb, result.color.rgb, mixFactor), max((*colAcc).a, result.color.a));

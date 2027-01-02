@@ -149,7 +149,7 @@ fn marchLayer(isPaqd: bool, r: LayerRay, acc: ptr<function, vec4f>, depth: ptr<f
     }
     t += r.step;
   }
-  // Match the classic renderer's depth-aware overlay mix, in texture units.
+  // The classic renderer's depth-aware overlay mix at volumeLayerDepthFade 1, in texture units.
   if (layer.a > 0.001) {
     var amount = layer.a;
     let behind = max(0.0, farthest - *depth / r.depthPerMM) * length(r.df);

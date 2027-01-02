@@ -1582,7 +1582,7 @@ export class VolumeRenderer extends VolumeRendererBase<
     p[o++] = backOpacity
     p.set(chunkUniforms.volumeDims, o)
     o += chunkUniforms.volumeDims.length
-    p[o++] = 1
+    p[o++] = this.layerDepthFade
     // The next three .w lanes are NOT padding: they carry the crosshair
     // planes for SLICES mode (see sliceFrac() in volumeShaderLib.ts), which
     // is why the 512-byte Params struct does not have to grow for them.

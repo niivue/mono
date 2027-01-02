@@ -11,6 +11,7 @@ export type VolumeFrameState = {
   sampleRate: number
   isCubicInterpolation: boolean
   layerGradientMode: number
+  layerDepthFade: number
   isOverlayOpacityCorrected: boolean
   gradientOpacity: number
   silhouette: number
@@ -65,6 +66,7 @@ export function syncVolumeFrameState(
   // Stencil for the overlay/drawing passes' own gradient (the background's is
   // precomputed into a texture and unaffected).
   vr.layerGradientMode = md.volume.layerGradientMode
+  vr.layerDepthFade = md.volume.layerDepthFade
   vr.isOverlayOpacityCorrected = md.volume.isOverlayOpacityCorrected
   // Background-only alpha modulation from that precomputed gradient: suppress
   // homogeneous interior (gradientOpacity) and fade view-aligned material into

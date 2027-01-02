@@ -514,6 +514,7 @@ export const VOLUME_DEFAULTS: VolumeRenderConfig = {
   transmittanceCutoff: 0.95,
   renderMode: VOLUME_RENDER_MODE.COMPOSITE,
   layerGradientMode: LAYER_GRADIENT_MODE.CENTRAL,
+  layerDepthFade: 1,
   sampleRate: 2,
   isCubicInterpolation: false,
   isOverlayOpacityCorrected: true,
@@ -753,6 +754,7 @@ export function normalizeSettings(m: {
   )
   v.gradientOpacity = clampFinite(v.gradientOpacity, [0, 1], vd.gradientOpacity)
   v.silhouette = clampFinite(v.silhouette, [0, 1], vd.silhouette)
+  v.layerDepthFade = clampFinite(v.layerDepthFade, [0, 1], vd.layerDepthFade)
   // A document from another release may lack newer keys.
   v.cinematic = clampCinematicOptions(v.cinematic)
   mesh.xRay = clampFinite(mesh.xRay, [0, 1], MESH_DEFAULTS.xRay)

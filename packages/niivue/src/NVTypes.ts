@@ -1059,6 +1059,8 @@ export type VolumeRenderConfig = {
    * measurements and when each is worth choosing.
    */
   layerGradientMode: number
+  /** How strongly depth hides overlays, PAQD atlases and the drawing in the 3D render, [0, 1]. See NiiVue.volumeLayerDepthFade. */
+  layerDepthFade: number
   /**
    * Samples per voxel along the ray in the 3D render. Oversampling converges the
    * ray integral at a proportional fragment cost. Clamped to [1, 4]. NOTE: this
@@ -1693,6 +1695,8 @@ export type NiiVueOptions = {
   volumeRenderMode?: number
   /** Layer-gradient stencil for the overlay/drawing passes. LAYER_GRADIENT_MODE.CENTRAL (default) | BLOB | SOBEL8. See VolumeRenderConfig.layerGradientMode. */
   volumeLayerGradientMode?: number
+  /** How strongly depth hides overlays, atlases and the drawing in the 3D render, [0, 1]. Default 1. See VolumeRenderConfig.layerDepthFade. */
+  volumeLayerDepthFade?: number
   /** Samples per voxel along the ray in the 3D render, [1, 4]. See VolumeRenderConfig.sampleRate. */
   volumeSampleRate?: number
   /** Tricubic B-spline reconstruction in the 3D ray-march. See VolumeRenderConfig.isCubicInterpolation. */

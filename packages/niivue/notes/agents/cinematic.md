@@ -115,7 +115,7 @@ intensities.
 renderers borrow `volumeRenderer.overlayTexture`, whose prep path owns
 registration, colormaps, asymmetric thresholds, opacity, visibility and stack
 blending. A separate unlit march (no anatomical shadows/extinction) is mixed
-with the anatomy by depth, as in the classic shader; clip planes apply only with
+with the anatomy by depth, as in the classic shader at `volumeLayerDepthFade` 1; clip planes apply only with
 `clipPlaneOverlay`; gamma applies; opacity correction is per overlay voxel
 crossed (`overlayStep * length(df * overlayDims)`), so anisotropic overlays
 match classic. A hidden background (opacity 0 or `visible: false`) still draws

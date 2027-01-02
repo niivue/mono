@@ -93,6 +93,18 @@ export const CORE_SCHEMAS = {
       .positive()
       .optional()
       .describe('Load only the first N frames of a 4D volume.'),
+    lazy_4d: z
+      .boolean()
+      .optional()
+      .describe(
+        'Show the first frame of a large 4D NIfTI file, and fetch each other frame when it is shown. No graph over time.',
+      ),
+    index_url: z
+      .string()
+      .optional()
+      .describe(
+        'With lazy_4d: the .gzidx index of a gzip file, to go straight to any frame.',
+      ),
     colormap: z
       .string()
       .optional()

@@ -247,11 +247,12 @@ export class LineReader {
   }
 }
 
-async function fetchOk(
+export async function fetchOk(
   url: string,
   fetchImpl: typeof fetch = fetch,
+  init?: RequestInit,
 ): Promise<Response> {
-  const resp = await fetchImpl(url)
+  const resp = await fetchImpl(url, init)
   if (!resp.ok) {
     throw new Error(
       `fetchVolume failed to load ${bareUrl(url)}: ${resp.status} ${resp.statusText}`,

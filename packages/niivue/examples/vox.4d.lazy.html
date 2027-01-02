@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>4D on demand</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/niivue.css" />
+  </head>
+  <body>
+    <header>
+      <label for="url">4D NIfTI</label>
+      <input type="text" id="url" size="40" />
+      <label for="urlIndex">Index</label>
+      <input type="text" id="urlIndex" size="20" placeholder="optional .gzidx" />
+      <button type="button" id="loadBtn">Load</button>
+      <label for="frame">Volume</label>
+      <input type="range" id="frame" min="0" max="0" value="0" />
+      <span id="status"></span>
+    </header>
+    <main id="canvas-container">
+      <canvas id="gl1"></canvas>
+    </main>
+    <footer id="location">&nbsp;</footer>
+    <script type="module" src="vox.4d.lazy.js"></script>
+  </body>
+</html>

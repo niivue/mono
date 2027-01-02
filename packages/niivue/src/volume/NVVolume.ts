@@ -124,15 +124,20 @@ export function registerExternalReader(
  * every engine allocates just under 2 GiB. */
 const FALLBACK_BYTES = 1_900_000_000
 
+/** Dims 4-6 are time: not a vector's or spectrum's parts, nor CIFTI's maps. */
+export const hasTimeFrames = (hdr: NIFTI1 | NIFTI2): boolean =>
+  hdr.intent_code !== NiiIntentCode.NIFTI_INTENT_RGB_VECTOR &&
+  !isMrsiVolume(hdr) &&
+  !isCifti(hdr)
+
 /** The frames wanted exceed the caller's `maxBytes`; nothing was read. */
 export class VolumeTooLargeError extends Error {}
 
 /**
  * Read the first `limit` frames (dims 4-6) from the stream, which a header
- * parse has left at the first voxel, in host byte order. dim4 of an RGB
- * vector or MRSI volume is not time, and CIFTI interleaves its maps, so those
- * read whole. When the browser cannot allocate all time frames, loads those
- * that fit in FALLBACK_BYTES.
+ * parse has left at the first voxel, in host byte order. Images without time
+ * frames read whole. When the browser cannot allocate all time frames, loads
+ * those that fit in FALLBACK_BYTES.
  */
 async function readFrames(
   bytes: ByteStream,
@@ -144,10 +149,7 @@ async function readFrames(
   const dim = (i: number): number => (hdr.dims[i] > 1 ? hdr.dims[i] : 1)
   const frameBytes = (dim(1) * dim(2) * dim(3) * hdr.numBitsPerVoxel) / 8
   const nTotal = dim(4) * dim(5) * dim(6)
-  const isTime =
-    hdr.intent_code !== NiiIntentCode.NIFTI_INTENT_RGB_VECTOR &&
-    !isMrsiVolume(hdr) &&
-    !isCifti(hdr)
+  const isTime = hasTimeFrames(hdr)
   const requested =
     isTime && Number.isFinite(limit)
       ? Math.max(1, Math.min(Math.floor(limit), nTotal))

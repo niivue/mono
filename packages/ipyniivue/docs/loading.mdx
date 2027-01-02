@@ -139,7 +139,8 @@ nv.set_frame_4d("asl", 2)
 
 Frames are numbered from 0. `set_frame_4d` finds the image by its id, which
 is its URL unless you choose one when loading, as here. For a large series,
-`"limitFrames4D": 5` loads only the first five frames.
+`"limitFrames4D": 5` loads only the first five frames, and `"isLazy4D": True`
+fetches each frame of a NIfTI file from its URL when it is shown.
 
 ## Meshes
 

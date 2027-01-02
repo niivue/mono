@@ -38,8 +38,9 @@ import * as NVLegend from '@/view/NVLegend'
 import { isMeshDrawn } from '@/view/NVMeshVisibility'
 import { resolveNegativeRange } from '@/view/NVUILayout'
 import { isVolumeDrawn } from '@/view/NVVolumeVisibility'
+import { openLazyFrames } from '@/volume/lazyFrames'
 import { loadVolumePrepared } from '@/volume/loadBridge'
-import { volumeFormat } from '@/volume/NVVolume'
+import { isBuiltinReader, volumeFormat } from '@/volume/NVVolume'
 import {
   pairedImageUrlCandidates,
   resolvePairedImage,
@@ -1460,8 +1461,15 @@ export default class NVModel {
       )
     }
     const opts = volume as ImageFromUrlOptions
-    const { url, urlImageData, limitFrames4D, fetchImpl, ...overrides } =
-      NVCmaps.withColormapWindow(opts)
+    const {
+      url,
+      urlImageData,
+      limitFrames4D,
+      isLazy4D,
+      urlIndex,
+      fetchImpl,
+      ...overrides
+    } = NVCmaps.withColormapWindow(opts)
     if (!url) {
       throw new Error('prepareVolume requires a url or an NVImage object')
     }
@@ -1484,28 +1492,31 @@ export default class NVModel {
     const dataHref =
       typeof urlImageData === 'string' ? fetchedHref(urlImageData) : undefined
     const src = href ?? url
+    const index =
+      typeof urlIndex === 'string' ? fetchedHref(urlIndex) : urlIndex
     const pairedImage = await resolvePairedImage(
       src,
       dataHref ?? urlImageData,
       fetchImpl,
     )
     // The URL's query may be what names the file, and a download loses it.
-    const { source: named } = volumeFormat(src, name)
+    const { ext, source: named } = volumeFormat(src, name)
     const readerName = named === src ? name : getName(named)
+    const lazy =
+      isLazy4D && ext === 'NII' && isBuiltinReader(ext) && !pairedImage
+        ? await openLazyFrames(src, readerName, fetchImpl, index)
+        : null
     const fetched = (from: string | File, as = getName(from)) =>
       fetchImpl && typeof from === 'string'
         ? fetchAsFile(from, as, fetchImpl)
         : from
     const [source, pairedSource] = await Promise.all([
-      fetched(src, getName(named)),
+      lazy ? src : fetched(src, getName(named)),
       pairedImage && fetched(pairedImage),
     ])
-    const base = await loadVolumePrepared(
-      source,
-      pairedSource,
-      frameLimit,
-      readerName,
-    )
+    const base =
+      lazy ??
+      (await loadVolumePrepared(source, pairedSource, frameLimit, readerName))
     // A File may be held in memory: keep it only while a deferred 4D reload may
     // re-read it.
     const isPartial = (base.nFrame4D ?? 1) < (base.nTotalFrame4D ?? 1)

@@ -5363,10 +5363,12 @@ export default class NiiVue extends EventTarget {
       await (replace ? this.loadMeshes([opts]) : this.addMesh(opts))
       return
     }
-    // `limitFrames4D` and `fetchImpl` are volume-only options, so setting one is
-    // explicit volume intent — skip the sniff's extra header read.
+    // These are volume-only options, so setting one is explicit volume
+    // intent: skip the sniff's extra header read.
     const wantsVolume =
-      Number.isFinite(rest.limitFrames4D as number) || !!rest.fetchImpl
+      Number.isFinite(rest.limitFrames4D as number) ||
+      !!rest.isLazy4D ||
+      !!rest.fetchImpl
     // Taken before any await: replacing loads rank by call order, not by
     // which header read returns first.
     const ticket = ++this._volumeTickets

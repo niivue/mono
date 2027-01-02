@@ -125,7 +125,7 @@ a rebuild.
   table choice (`volumeUpdated`). A coalesced `updateVolumeData` settles when its follow-up
   upload finishes (#447).
 - **Frame sources (lazy time).** A volume with `frameSource` (set by
-  `@niivue/nv-ext-tile`'s `lazyTime`) stays one frame (`nFrame4D` 1: every img
+  `@niivue/nv-ext-tile`'s `lazyTime` and by `isLazy4D`) stays one frame (`nFrame4D` 1: every img
   reader indexes `frame4D * nVox3D`); its time axis lives on the source, and
   frame changes go through `_setSourceFrame` (see its JSDoc; `src/frameSource.test.ts`).
   `NVChunkedVolume` installs one too (`commit` swaps in a new per-frame chunk

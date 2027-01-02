@@ -122,7 +122,7 @@ const MAX_HEADER_BYTES = 16 * 1024 * 1024 // 16 MiB
 /** NIfTI-1 or -2 header in either byte order, read up to vox_offset so its
  * extensions (MRSI detection) are parsed; null for a detached `ni1` pair. */
 export async function readHeader(
-  bytes: ByteStream,
+  bytes: Pick<ByteStream, 'read'>,
 ): Promise<NIFTI1 | NIFTI2 | null> {
   let head = await bytes.read(348)
   if (head.length < 348) return null
@@ -131,7 +131,12 @@ export async function readHeader(
     head = concatBytes([head, await bytes.read(540 - 348)])
   const hdr = nifti.readHeader(head.buffer as ArrayBuffer)
   const voxOffset = Number(hdr?.vox_offset)
-  if (!hdr || !(voxOffset >= head.length) || voxOffset > MAX_HEADER_BYTES)
+  if (
+    !hdr ||
+    !Number.isInteger(voxOffset) || // a float in NIfTI-1
+    voxOffset < head.length ||
+    voxOffset > MAX_HEADER_BYTES
+  )
     return null
   if (voxOffset > head.length)
     head = concatBytes([head, await bytes.read(voxOffset - head.length)])

@@ -1,3 +1,13 @@
+## 1.0.0-rc.381 (2027-01-02)
+
+### Fixes
+
+- **niivue:** files dropped together no longer replace each other ([#1123](https://github.com/niivue/mono/pull/1123))
+
+### Thank You
+
+- Chris Rorden
+
 ## 1.0.0-rc.380 (2027-01-02)
 
 ### Fixes
